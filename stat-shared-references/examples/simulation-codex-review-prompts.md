@@ -21,7 +21,8 @@ After running, do a second Codex pass on the figures + reconciliation.
 
 ```
 mcp__codex__codex:
-  config: {"model_reasoning_effort": "high"}
+  model: gpt-6.3-astra
+  config: {"model_reasoning_effort": "medium"}
   prompt: |
     You are a senior referee for a top statistics journal (AoS / JASA / Biometrika / JRSS-B).
     A paper provides the following theoretical claims and proposed Monte Carlo simulation plan.
@@ -57,7 +58,8 @@ mcp__codex__codex:
 
 ```
 mcp__codex__codex:
-  config: {"model_reasoning_effort": "high"}
+  model: gpt-6.3-astra
+  config: {"model_reasoning_effort": "medium"}
   prompt: |
     You are reviewing simulation results from a paper aimed at a top stat journal.
 
@@ -70,8 +72,8 @@ mcp__codex__codex:
     RECONCILIATION CLAIM:
     [paste RECONCILIATION.md draft]
 
-    FIGURE CAPTIONS:
-    [paste each \caption text]
+    FIGURES:
+    [paste the opening of the section, and for each figure its \caption and its subsection]
 
     Adversarial review tasks:
     1. Do the empirical numbers ACTUALLY support the claimed reconciliation, or is
@@ -81,10 +83,12 @@ mcp__codex__codex:
        MSE non-monotone in n? Could these signal a coding bug?
     3. For each "discrepancy" the author flags as theory-relaxation opportunity:
        is the relaxation actually supported, or could the simulation be too easy?
-    4. Caption sanity: do captions state the DGP, B, n range, baselines, and the
-       theoretical prediction explicitly? Flag any captions missing context.
-    5. Figure-level issues: based on the captions alone, is the figure asking the
-       right question? Is the dashed reference line the right slope?
+    4. Captions and text: does each caption name content, panels, units and uncertainty, and
+       nothing more? Do the opening and the subsection give the DGP, B, the grid and the baselines?
+       Does the paragraph that cites the figure say what the theory predicts, what the figure shows
+       and how to read it? Flag only what the section gives nowhere.
+    5. Figure-level issues: is the figure asking the right question? Is the dashed reference
+       line the right slope?
 
     Output: per-finding verdict (CONFIRMED / OVERCLAIMED / UNDERCLAIMED / SUSPICIOUS)
     with specific evidence.
@@ -112,7 +116,7 @@ Same pattern as the other skills: first-independent-then-reconcile.
 | Coverage at n=2000 is 0.991 | SUSPICIOUS — overcoverage suggests CI too wide | ✅ Confirmed | Investigate; may be variance plug-in conservative |
 ```
 
-Write to `simulation/codex_design_review.md`.
+The tables are part of `simulation/codex_discussion.md`.
 
 **Critical**: when Codex flags OVERCLAIMED or SUSPICIOUS, DO NOT auto-update
 RECONCILIATION.md to silently match. Surface the disagreement to the user.
@@ -125,14 +129,16 @@ RECONCILIATION.md to silently match. Surface the disagreement to the user.
 # Codex Cross-Audit Prompt (AUDIT mode, Step A5)
 
 
-After Claude completes the audit, send to Codex for independent verification:
+After Claude completes the audit, send it to Codex together with the theorems and the simulation section. Paste the
+four files in full: a reviewer who does not see a verdict cannot question it.
 
 ```
 mcp__codex__codex:
-  config: {"model_reasoning_effort": "high"}
+  model: gpt-6.3-astra
+  config: {"model_reasoning_effort": "medium"}
   prompt: |
-    You are a senior referee for a top stat journal reviewing a paper's existing
-    simulation section.
+    You are a senior referee for a top stat journal. An auditor has judged whether the
+    simulations of a paper verify its theorems. Examine the simulations, and examine the audit.
 
     THEOREMS:
     [paste]
@@ -140,17 +146,26 @@ mcp__codex__codex:
     EXISTING SIMULATION SECTION:
     [paste]
 
+    THE AUDIT:
+    [paste COVERAGE_MATRIX.md, ADEQUACY_AUDIT.md, GAP_ANALYSIS.md, IMPROVEMENT_PLAN.md]
+    In the matrix, YES[strong] and YES[weak] mean that an experiment exists and is adequate on every
+    applicable dimension. PARTIAL[reason] means that it falls short for the reason named.
+
     Tasks (be harsh):
     1. For each theorem, identify whether the existing experiments actually verify
        what the theorem CLAIMS, or only something weaker / different.
-    2. List every assumption the theorem makes that is NOT stress-tested.
-    3. List every metric the paper REPORTS that does NOT match what the theorem
+    2. For each row marked YES[*]: is it only PARTIAL[...]? Name the dimension that fails and the
+       evidence, or say why the YES stands. Name also any verdict that is too harsh.
+    3. List every assumption the theorem makes that is NOT stress-tested.
+    4. List every metric the paper REPORTS that does NOT match what the theorem
        BOUNDS. (E.g., theorem on ‖·‖, paper reports MSE.)
-    4. Find any cherry-picking signals (single θ, single DGP variant, suspicious
+    5. Find any cherry-picking signals (single θ, single DGP variant, suspicious
        choice of n grid).
-    5. Find any results that look TOO clean (suspiciously low variance, MSE exactly
+    6. Find any results that look TOO clean (suspiciously low variance, MSE exactly
        matching theoretical curve, etc.) — possible coding errors or selection.
-    6. List the top-3 most important missing experiments.
+    7. What did the audit miss: a claim, a gap, a flaw of an experiment? Does the plan close every
+       gap it lists, and does it reuse a run that must be repeated?
+    8. List the top-3 most important missing experiments.
 
     Output: ordered list of issues with severity (CRITICAL / MAJOR / MINOR).
 ```
@@ -166,11 +181,11 @@ papers/<paper-name>/simulation_audit/
   ADEQUACY_AUDIT.md         # per-experiment scoring
   GAP_ANALYSIS.md           # what's missing
   IMPROVEMENT_PLAN.md       # targeted, minimal new work
-  codex_audit.md            # independent second opinion (if Codex available)
+  codex_audit.md            # independent second opinion; NOT_RUN and the reason if Codex cannot be reached
 ```
 
 After AUDIT, if user wants to implement the improvement plan, the skill switches
-to HYBRID mode: re-uses Steps 1-7 below for ONLY the new experiments identified
+to HYBRID mode: Steps 1 to 6 of the skill for ONLY the new experiments identified
 in `IMPROVEMENT_PLAN.md`.
 
 ---

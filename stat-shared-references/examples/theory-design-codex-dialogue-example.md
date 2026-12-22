@@ -12,7 +12,8 @@ Codex finding requires explicit ACCEPT / PUSH BACK / REQUEST CLARIFICATION.
 
 ```
 mcp__codex__codex:
-  config: {"model_reasoning_effort": "high"}
+  model: gpt-6.3-astra
+  config: {"model_reasoning_effort": "medium"}
   prompt: |
     You are an adversarial senior referee for a top stat journal
     (AoS / JASA / JRSS-B / Biometrika / Econometrica).

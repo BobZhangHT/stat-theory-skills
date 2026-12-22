@@ -8,7 +8,7 @@ showed AI-written proofs cite almost nothing and inline every intermediate.
 Bump RULES_VERSION on any change.
 """
 
-RULES_VERSION = "1.2.0"
+RULES_VERSION = "1.3.0"
 
 # Register table: the first Markdown table whose header has all of these columns
 # (compared lower-case, hyphen/space-insensitive).
@@ -28,11 +28,11 @@ REASON_REQUIRED = {"NOT_SAME", "INLINE"}
 # floor source_checked) or on a load-bearing result (full applicability gate).
 LOCK_PURPOSE = {"IMPORT": {"load_bearing", "standard_tool"}, "REPROVE_ATTRIBUTED": {"attribution"}}
 
+# The register column with the reference of that lock row. A register without it can be planned but not drafted from.
+REFERENCE_COLUMN = "reference"
+
 # Dispositions that must name a paper location before drafting.
 LOCATION_REQUIRED_AT_DRAFT = {"IMPORT", "REPROVE_ATTRIBUTED", "EXTRACT", "INLINE"}
-
-# Cell values treated as empty.
-EMPTY_CELLS = {"", "-", "—", "–", "n/a", "na", "none"}
 
 # Register IDs (minted only here; packages copy SI IDs into `reuse-id`).
 ID_RE = r"^(?:KR|SI)-\d+$"

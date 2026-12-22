@@ -26,7 +26,8 @@ These reflect AoS / JASA / Biometrika / JRSS-B house conventions:
 
 1. **Plot titles are usually OMITTED** — content moves to LaTeX `\caption{}`
    - This is convention, not a hard rule. Compare Nature, where titles are common.
-2. **Content-bearing captions**: DGP, n range, B, metric, theoretical prediction
+2. **Short captions**: content, panels, units and uncertainty. The DGP, B, the theoretical prediction and the
+   reading go into the paragraph that cites the figure (4D)
 3. **Axis labels**: short but precise ("Sample size n", "Empirical MSE")
 4. **Legend placement** does not cover data — verify visually; use `bbox_to_anchor`
    when needed; ≥5 entries → 2-column legend

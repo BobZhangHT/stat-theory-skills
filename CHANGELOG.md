@@ -1,5 +1,136 @@
 # Changelog
 
+## v1.21.0 — Writing rules that fit accepted papers; fewer false alarms; shorter skills
+
+**Trigger:** batches five and six of the review against 29 papers accepted in 2026. The entry covers the changes in
+stat-writing-skills as well.
+
+**Which text is a proof** (`proofaudit` 2.3.0, `proof_index.py` 1.4.0). A "Proof of ..." section often goes on after
+its last proof environment. The proof is now over at the end of that environment, unless the text says that it goes on:
+by a heading ("Step 2", "The converse") or by the sentence that comes right after it ("It remains to show"). Everything
+else there is left out, displays and headings included, and `proof_end_unclear` names every line of it. The result
+waits for a decision, made with `freeze --proof-at`, when that text argues, also when it only names another result
+("The bound agrees with that of Theorem 2"), or when the section goes on with the proof, or ends it, after such text.
+No list of words can tell a last step from a comment in every case, so the script asks. It also asks, before it reports
+a circle, when text after the environment is what makes two proofs rest on one another. A proof with a title of its own
+waits only when the section comes back to it, or for such a circle. Otherwise the entry is a note, and nothing waits.
+In the 29 papers three places are listed: two are notes, and one is a question, about the rest of a proof in running
+text that an environment interrupts. Before, a paragraph that introduced the next result counted as part of the proof,
+and two results that such paragraphs name could be reported as proving each other. The first citation after a proof
+environment is a citation again; the word "proof" in `\end{proof}` had turned it into a mention.
+
+**First words of a statement** (`theory_polish_check.py` 1.6.0). A statement may open with its setting (Let, Suppose,
+Consider, Under, Given, Define and their like) or with a condition that stands before the claim. "For", "In", "With",
+"On" and "As" count as a setting only in listed forms: before a quantifier, a choice of a quantity, a limit, or the
+noun of a setting that ends the phrase ("In probability the model converges" opens with its conclusion). Bold text
+before the first words is skipped only when it is a title ("Upper bound."), not a sentence. On 448 statements of the 29
+papers the flag "does not open with its hypotheses" falls from 100 to 21. It stays a candidate for a reader to judge.
+
+**`theory-simulation`.**
+- Step 6 writes the section by the questions of the paper, in plain headings and without the codes of the plan. The
+  main text holds the experiments its claims lean on, a rate among them when the theorem states it exactly and the
+  argument uses it; the other checks go to the supplement. Failed runs are always reported, and settings in which the
+  proposed method does worse are too.
+- Quick mode checks what the named theorem claims, whatever kind of claim it is, and not only a rate.
+- An explicit inequality, an upper or a lower bound, is first written as D ≤ 0 and then compared with the bound itself,
+  by simultaneous one-sided limits and without a tolerance. In a bound on a risk, D holds the mean of the loss that the
+  theorem names. An exact identity, such as a variance formula, needs an exact split of the total, every check of every
+  term, and no difference in either direction, by simultaneous two-sided limits for the cells and for their mean. When
+  the split is estimated, the gap between the total and the sum of its parts is one of the differences compared. Where a
+  summand is negative or a stated value is 0, differences on a scale fixed in advance take the place of ratios. A
+  violation shown at one admissible cell goes through the contradiction protocol however small it is, and also when
+  it shrinks with n. When it rests on an estimated error, new runs of these cells decide first, because normal limits
+  over many cells are unreliable for a skewed loss. A tolerance belongs to rates, limits and approximations. For an
+  asymptotic claim a discrepancy on the grid stays open until an analytic argument settles it.
+- `bound_terms_check.py` 2.2.0 (stat-writing-skills) weights all cells equally in the mean ratio of an attained term.
+  In 500 simulated studies with a bounded loss and a true value, the mean with weights from the estimated errors raised
+  a flag of its own in 241, and the new one does in 3. Single cells flag 213 of these studies, which is why every flag
+  that rests on estimated errors is checked in new runs; the report lists all cells to run (`run_again`). A Monte Carlo
+  error of 0 has to be declared as exact (`true_zeros`): replicates that only happened to agree had let a value 1%
+  above its bound pass as matched in 284 of 500 studies. A declared value takes part in the fits, where one such cell
+  used to stop them all. A cell measured as 0 in a joint simulation has no log ratio and is compared as a difference,
+  for which the error of the stated value is needed, also where that value is 0. A path variable that can be 0 or
+  negative, such as a correlation, is declared in `signed`.
+- Every bound claim records the match level it needs and the one it reached. For a rate with implicit constants the
+  level is trend (`T`); only the terms and constants that the theorem does not state are `n/a`.
+- Methods that share data sets are compared on the pairs in which both ran, with the standard error of the paired
+  difference, the number of pairs and the failures of each. When a loss for a failed run was fixed in advance, that
+  loss enters and the denominator is the number of replications. Old runs are reused only with their source code and
+  random-number records; otherwise the baseline is run again.
+- In audit mode the outside reviewer reads the files of the audit itself, not a summary of it, and answers a fixed list
+  of questions.
+
+**`theory-sharpen`.** The literature search has three parts with fixed venues, periods and sources, and each paper
+found gives the same facts. The specimen of an improvement compares an upper and a lower bound for the same expected
+loss over the same class, since a rate in probability cannot be set against a bound on the risk. The Codex step is now
+Step 5D.
+
+**Writing rules** (stat-writing-skills). Four requirements that few accepted papers meet are looser. A number in the
+abstract is optional. Monte Carlo uncertainty is still needed to judge the main results, but may stand in the table,
+the figure or the supplement. A plot of the error against its rate and a table that compares prior results are needed
+only in the cases that the rules name. Best values are no longer set in bold. Captions are short and draw no conclusion. The rules for application
+papers separate exploration from confirmation, start missing data from the target parameter and the mechanism, choose
+the kind of validation by the goal, and say what synthetic data can show. `stat-evidence-checks.md` is new: six
+questions for every simulation and data section (multiple testing, data overlap, missing data, failed runs, type of
+band, choice of setting), with a block for review prompts. `stat-paper-plan` and `stat-paper-write` begin with a table
+of their files and gates; a plan or a draft that misses a gate ends as a draft and says what would close it. The
+files decide, not a recorded state: a plan that is supplied passes the same gate, and a revision reopens the checks of
+whatever it touches. Every claim that rests on a cited paper needs its own row in the citation lock. Without a
+literature cache there are no such rows: the recorded reading stands behind the claim, and the missing verification
+stays an open item. A decision to import a known proof, or to give one with credit, gets no such exception. In
+`stat-paper-writing` a requested Codex round that could not run is `NOT_RUN`, and the paper stays a partial draft; every
+reviewer answers the same questions, the last one also reads the claim map and the risk register, and the report gives
+their verdicts instead of scores and says what each reviewer was given, the text or the PDF. After a round the reopened
+checks are closed first, and the PDF is built from the text that passed. `stat-polishing` ends by repeating the checks
+that a later edit touched.
+
+**One reader for the citation lock** (`citation_lock.py`, the same file in both repositories). It says which rows are
+in force: rows are only appended, the last one for a site, a reference and a purpose counts, and `replaces:` retires a
+row. `proof_architecture_check.py` 1.3.0, `theory_polish_check.py` 1.6.0 and `cache_queue_lint.py` 1.4.0 all use it.
+Before, a row that had been retired could still support a decision about a known proof, or a proof replaced by a
+citation. A line that the scripts cannot use now fails all three checks, with its number: a header or row that cannot
+be read, a damaged character, a missing site, an incomplete reference (a blank, a question mark or a `TBD` in its key
+or its result, as in `smith<year>` and `thm_TBD`, or only the kind of the result), a removal that names no purpose or
+no row above it. It is corrected in place. A row that stands in for a proof must be ready for that. Its reference names
+a result, it is `independently_checked` for a load-bearing citation and `source_checked` for a standard tool or a
+credit, and its bridge column holds the form of the tool (`form: ...`), or the relation and the obligation of the
+credit (`variant; PROOF_PACKAGE_x.md#O1`), written with its path as among the Sources of the decision. The form is
+written out; a file is named in a part of its own, and a `form:` that names one is refused. What is still open in that
+column is marked `TBD`, and while the mark stands, no proof can rest on the row. The mark is taken literally, wherever
+it stands. Blanks and many of the usual reminders in plain words ("check the source") stop the row too. Where a
+finished entry may hold the same words there is no such rule, so a remark without the mark can pass. The open item is
+settled by a new row. Both columns are read by one function, in which commas and semicolons separate the entries, so a
+path cannot hold one. The scripts see that these entries are there and agree, not that they are true.
+`PROOF_ARCHITECTURE.md` has a new column, `Reference`. It names the source of the decision, and the lock row has to be
+for that source; an older register gets the column before drafting. The lock is created once and keeps its rows
+(`cited-results-lock-protocol.md`, `proof-architecture-register.md`).
+
+**Prose profile** (`prose_metrics.py` 1.7.0). The 25 journal papers of 2026 are a second group in the bands. A value is
+flagged only when it lies above both groups or below both; habits such as hedges only above. A measure that a group
+lacks is not flagged. With `--venue`, six measures of length and structure use the ranges of that venue and are not
+flagged where a group has none. A group needs ten papers. Of a bands file each measure is checked by itself: so many
+papers must be able to have its three quantiles, and no more papers of the venues may lie beyond one of them than the
+group has there. Whether the measures fit together is not checked, and of a profile only the values that the bands use
+are. A file that fails ends the run with exit 2, and an existing output stays as it was, since the new one takes its
+place only after the report is out. More ways of setting a display are read, an author's shortcut for
+`\begin{equation}` among them, and a line break with a length (`\\[2pt]`) is no longer counted as one. Rates refer to
+the paragraphs and lists of at least six words and are null without any; shorter pieces count in `main_text_words` only.
+Of the text before the first section, the paragraphs after the abstract count with the introduction, except short notes
+such as keywords, addresses and data availability. The report names each paragraph left out as a note. Before, address
+lines had counted as paragraphs of the introduction in some papers.
+
+**Shorter skills.** Templates, filled specimens and review prompts moved to `references/`; the steps, the required
+parts and the gates stayed. Lines before and after: `theory-simulation` 1109 and 799, `theory-sharpen` 885 and 681,
+`stat-paper-write` 1197 and 541, `stat-paper-plan` 849 and 591, `stat-polishing` 799 and 643. All prompts name
+`gpt-6.3-astra` at `medium`, which `tests/test_documents.py` checks.
+
+**Tests:** `test_citation_lock.py` is new. There are additions in `test_index_20261221.py`, `test_proof_index_v2.py`,
+`test_theory_polish_check.py`, `test_proof_architecture_check.py`, `test_tex_theorems.py` and `test_documents.py`, and in
+stat-writing-skills in `test_prose_metrics.py`, `test_bound_terms_check.py` and `test_cache_queue_lint.py`.
+
+**Upgrading.** In an audit begun with an earlier version, the next `freeze --new-revision` lists a proof whose text
+changed under `stale`. Such a proof needs a new local check.
+
 ## v1.20.0 — Fewer false passes in the audits; simulation rules and mathematics corrected
 
 **Trigger:** a review of both skill repositories against 29 papers accepted in 2026. The audit tools were run on their

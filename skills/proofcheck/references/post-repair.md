@@ -155,7 +155,7 @@ Read `papers/<paper-name>/cited_results.lock.md` per `../../stat-shared-referenc
 - Every row's `Reference` resolves to an existing cache entry (`paper:<bibkey>#<result_id>` is in `~/.claude/literature_cache/papers/<bibkey>.md`).
 - Every row's `Entry hash at decision` matches the cache entry's current hash, OR the row is flagged STALE in the validation report.
 - Every load-bearing row (purpose in `{load_bearing, benchmark_claim, comparative}`) is at `independently_checked` or higher; if not, the row is flagged GAP.
-- Every `Axis or lineage bridge recorded` column for `partial` or `same_family` rows points to an existing artifact (Lemma A.4, `patches.json` Patch-7, etc.).
+- Every `Axis or lineage bridge recorded` column for `partial` rows points to an existing artifact (Lemma A.4, `patches.json` Patch-7, etc.); for `same_family` rows it does so or describes the family relationship.
 - Every patched-paper citation (recorded by the body's `\cite{<bibkey>}` calls intersected with the Closure Matrix's referenced units) has at least one row in the lock manifest.
 
 The verification-floor sub-check is mechanical; run it by script rather than by reading:

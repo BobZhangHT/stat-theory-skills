@@ -10,16 +10,19 @@ illustrations.
 ```markdown
 ## Coverage Matrix: Claims × Existing Evidence
 
-| Claim | Priority | Coverage axis | Evidentiary strength axis | Final tag |
-|-------|----------|--------------|---------------------------|-----------|
-| Thm 1 rate n^{-1/2} | PRIMARY | Exp 1 plot exists | underpowered: 3 cells, no slope CI, wrong metric | PARTIAL[grid,metric,precision] |
-| Thm 2 asymptotic normality | PRIMARY | Exp 1 QQ plot | one n, one DGP, no QQ band | PARTIAL[grid,reporting] |
-| Thm 2 coverage of 95% CI | PRIMARY | Exp 2 coverage table | single n, no Wilson CI on coverage | PARTIAL[grid,precision] |
-| Thm 3 rate n^{-2/(2+d)} | PRIMARY | none | n/a | NO |
-| Cor 1 uniformity over Θ | SECONDARY | Exp 1 (single θ) | uniformity claim NOT identified by single-θ test | PARTIAL[setup,identification-mismatch] |
-| Robustness to violations | SECONDARY | Exp 3 heavy-tail | only t_3; missing dependence, misspec | PARTIAL[stress-coverage] |
-| Computational claim | PRIMARY | none | n/a | NO |
+| Claim | Priority | Coverage axis | Evidentiary strength axis | Final tag | Required / reached level | Severity |
+|-------|----------|--------------|---------------------------|-----------|--------------------------|----------|
+| Thm 1 rate n^{-1/2} | PRIMARY | Exp 1 plot exists | underpowered: 3 cells, no slope CI, wrong metric | PARTIAL[grid,metric,precision] | T / none | MAJOR |
+| Thm 2 asymptotic normality | PRIMARY | Exp 1 QQ plot | one n, one DGP, no QQ band | PARTIAL[grid,reporting] | n/a | MAJOR |
+| Thm 2 coverage of 95% CI | PRIMARY | Exp 2 coverage table | single n, no Wilson CI on coverage | PARTIAL[grid,precision] | n/a | MAJOR |
+| Thm 3 rate n^{-2/(2+d)} | PRIMARY | none | n/a | NO | T / none | CRITICAL |
+| Cor 1 uniformity over Θ | SECONDARY | Exp 1 (single θ) | uniformity claim NOT identified by single-θ test | PARTIAL[identification-mismatch] | n/a | MAJOR |
+| Robustness to violations | SECONDARY | Exp 3 heavy-tail | only t_3; missing dependence, misspec | PARTIAL[stress-coverage] | n/a | MAJOR |
+| Computational claim | PRIMARY | none | n/a | NO | n/a | CRITICAL |
 ```
+
+A limit alone (Thm 2) has no match level. For a bound with explicit terms or constants, the row also lists them
+(`../term-level-bound-verification.md`, Section 6).
 
 **Axis 1: Coverage** — Is there ANY experiment aimed at this claim? (yes / no)
 
@@ -51,7 +54,8 @@ claim under top-journal standards?
 Multiple codes allowed: `PARTIAL[grid, precision, metric]`.
 
 Audit severity = function of (priority, tag). PRIMARY-claim + `NO` or
-`CONTRADICTED[*]` = CRITICAL. SECONDARY-claim + `PARTIAL[reporting]` = MINOR.
+`CONTRADICTED[*]` = CRITICAL. SECONDARY-claim + `PARTIAL[reporting]`, or a PERIPHERAL claim that is not
+contradicted, = MINOR. Everything else = MAJOR.
 
 
 ---
@@ -86,10 +90,11 @@ Audit severity = function of (priority, tag). PRIMARY-claim + `NO` or
 | Figure shows MC uncertainty | ❌ | No error bars or bands |
 | Design stated with the figure | ⚠ | Neither the caption nor the text around it states the DGP, B or the claimed rate |
 
-### Severity
-- 5 ❌ critical: too few cells, no MCSE, no interval for the growth of the normalized error, failure
-  rate not stated, no error bars
-- 5 ⚠ moderate: loss object mismatch, B not justified, no stress test, single θ, design not stated
+### Ledger effect
+- 5 ❌: too few cells, no MCSE, no interval for the growth of the normalized error, failure rate not
+  stated, no error bars
+- 5 ⚠: loss object mismatch, B not justified, no stress test, single θ, design not stated
 - 1 UNKNOWN: pairing across methods; ask for the code
-- Verdict: PARTIAL verification of Theorem 1
+- Theorem 1, PRIMARY: PARTIAL[grid,metric,precision], severity MAJOR. The severity belongs to the claim, not
+  to a criterion
 ```

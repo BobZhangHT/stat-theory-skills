@@ -628,7 +628,9 @@ not extended):
 ## 13. Artifact manifest header (one schema)
 
 Every Markdown artifact that a skill writes begins with this header. The files that the CLI writes (the report,
-`EXECUTION_ORDER.md`, `CONVERGENCE_VERDICT.md`) have none; their hashes stand in the state files.
+`EXECUTION_ORDER.md`, `CONVERGENCE_VERDICT.md`) have none; their hashes stand in the state files. `cited_results.lock.md`
+is a ledger to which several skills append, not an artifact made from sources: it has the four-field header of
+`cited-results-lock-protocol.md`.
 
 ```markdown
 ---
@@ -748,8 +750,9 @@ Directories such as `02_ledgers`, `03_dependencies`, `04_local_checks`, `05_adve
 `07_repairs` and `08_post_repair` are created on demand by the first command that writes there; a skill
 must not assume they exist right after `init`.
 
-`assumptions.lock.md` and `cited_results.lock.md` live at the paper root and are written only by the
-repair/registry CLI steps (`assumptions-lock-protocol.md`, `cited-results-lock-protocol.md`).
+`assumptions.lock.md` and `cited_results.lock.md` live at the paper root. The first is written only by the
+repair/registry CLI steps (`assumptions-lock-protocol.md`), the second by the skills in the ownership map of
+`cited-results-lock-protocol.md`, which append rows by hand.
 
 ## 15. Report data (counts and tables come from the CLI)
 

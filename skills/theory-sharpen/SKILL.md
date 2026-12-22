@@ -17,8 +17,8 @@ model: opus
 > 🔬 **Model Recommendation**: Run this skill on **Claude Opus** for best results.
 > Framework classification, assumption-relaxation analysis, and rate-sharpening all
 > require deep mathematical reasoning. If your session is not on Opus, run
-> `/model opus` before invoking. Literature search and Codex cross-review will use
-> Opus sub-agents.
+> `/model opus` before invoking. The literature search uses Opus sub-agents; the
+> cross-review of Step 5D runs on Codex.
 
 Go beyond "is the proof correct?" to ask "can the theory be stronger, sharper, and
 better aligned with the model, the literature, and the experiments?"
@@ -47,6 +47,15 @@ A good theory paper is evaluated on three axes:
 This skill systematically audits all three axes and produces an actionable improvement
 roadmap.
 
+| Step | Work | Gate |
+|------|------|------|
+| 0 | inventories of theory, model and experiments; alignment matrix | |
+| 0.5 | framework classification, checked against recent papers | the user confirms it before any relaxation analysis |
+| 1, 2, 2E | assumptions; rates; what reviewers ask for | a relaxation is feasible only if it passes the framework filter and has literature support and a proof sketch |
+| 3, 4 | alignment of the theory with the model and with the experiments | a contradiction goes to `/theory-simulation` Step A2.5 before the proof is blamed |
+| 5 | literature benchmarking; independent read by Codex | cache first, and every query is logged |
+| 6, 7 | scored roadmap and specifications; `SHARPEN_REPORT.md` | every row carries all five scores |
+
 ---
 
 ## Step 0: Ingest & Map the Theory-Model-Experiment Triangle
@@ -58,6 +67,12 @@ Parse `$ARGUMENTS`. Accept:
 - A paper directory → read `paper.tex` + any `/proofcheck` audit if it exists
 - If `/proofcheck` audit exists, leverage `assumption_ledger.md`, `theorem_inventory.md`,
   `dependency_graph.md` for a head start
+
+`papers/<paper-name>/` below is the paper's own folder; for a paper kept elsewhere, the folder of its main file.
+A result that looks false as stated, or whose assumptions contradict the setup, comes first: tell the user and
+recommend `/proofcheck`. Steps 0 and 0.5 can still be finished; Step 1 waits until the result holds. A run that ends
+before Step 7, there or at the question of 0.5C, leaves the inventories, the matrix and the draft classification in
+`audit/08_sharpen/` and writes no `SHARPEN_REPORT.md`.
 
 ### 0B: Extract the Three Pillars
 
@@ -129,169 +144,54 @@ Legend:
 
 Relaxation pathways are framework-dependent. Trying to "relax i.i.d. to mixing" is
 meaningless for a paper on cross-sectional regression. Classify the paper on three
-axes BEFORE filtering the pathway library.
+axes BEFORE filtering the pathway library:
 
-### Auto-Detection + Literature-Anchored Confirmation
+| Axis | Classes |
+|------|---------|
+| 1 Data structure | i.i.d.; mixing or other time series; Markov; panel or clustered; spatial; sequential or adaptive; network; martingale difference |
+| 2 Modelling framework | parametric; semiparametric; nonparametric; structured nonparametric |
+| 3 Asymptotic regime | classical ($n\to\infty$, $d$ fixed); proportional; high-dimensional sparse; non-asymptotic; online |
 
-The classification proceeds in three sub-steps:
+**0.5A: Paper-internal inference.** Read the introduction, the model setup, the assumptions and
+the theorems, and infer a draft classification from the paper's own statements. Give for each axis
+the sentence it rests on and a confidence (HIGH / MEDIUM / LOW). A paper that proves results in
+several regimes gets every one that applies.
 
-**0.5A: Paper-internal inference** (agent)
-Read paper sections (intro, model setup, assumptions, theorems) and infer a draft
-classification on three axes from the paper's own statements.
+**0.5B: Literature-anchored validation.** Check whether recent work frames the topic the same way.
 
-**0.5B: Literature-anchored validation** (agent — parallel literature search)
-Search for RECENT T1-venue papers in the same topic, and check whether the
-classification is consistent with how the field currently frames similar problems.
+1. Build a topic signature: subject, main technique, data structure, framework, regime.
+2. Look in the literature cache first (`../stat-shared-references/literature-cache-protocol.md`), then
+   search widely with three parallel agents (queries, and worked examples of pathway relevance:
+   `../stat-shared-references/theory-search-templates.md`):
 
-**0.5C: Forced user confirmation** (mandatory)
-Present BOTH the paper-internal classification AND the literature evidence to the
-user. **Do not proceed until user confirms.**
+   | Search | Venues | Period | Source |
+   |---|---|---|---|
+   | Journals: topic, technique, framework | AoS, Biometrika, JASA, JRSS-B, Econometrica, JoE, JBES, RESS, JMLR, Annals of Probability, Bernoulli, EJS, Statistica Sinica | last 3 years preferred, 5 at most | Semantic Scholar with venue and year filter |
+   | Conferences: the same words | NeurIPS, ICML, ICLR, COLT, AISTATS, AAAI, KDD, UAI | last 3 years preferred | web search with site filter; arXiv with a venue note |
+   | Current consensus: the broader topic | any | last 5 years, at least 30 citations | Semantic Scholar by citation count |
 
----
+   For **each paper found** note title, authors, year, venue and citation count; how THEY classify their
+   problem on the three axes; their assumptions (compare with this paper's), rates and techniques.
+3. From these choose the 5 to 10 most relevant as anchors for the Literature Anchor Table. An anchor meets the
+   gating rules of the same file (T1, by `../stat-shared-references/scripts/venue_tiers.py`; the last 5 years; an
+   older paper needs a reason). A paper from another venue can inform the classification but is no anchor.
+4. Give each axis a verdict. `CONSISTENT`. `MISMATCH`: most recent papers frame the topic another
+   way, so either the classification is wrong, or the paper's framing is genuine and needs
+   defending. `TREND`: the field is moving, the paper's choice is acceptable, and the other version
+   is worth considering. `NOT_CHECKED`: no search was possible. Say so in the message; the class stays a
+   draft, and no relaxation is called established.
 
-### 0.5B: Literature-Anchored Validation (details)
+**0.5C: Forced user confirmation.** Show the user, per axis, the class with the evidence in the
+paper, how many of the recent papers share it, the verdict and sample papers; then whether the
+triple is a common combination, and which relaxations the recent papers make most. **Do not
+proceed until the user confirms.** The user can also correct an axis (rerun the filter), ask about
+a paper in the table, or ask how another venue would classify the paper.
 
-After drafting the classification in 0.5A, build a **topic signature** and run a
-targeted multi-source literature search to validate.
-
-**Topic signature components**:
-- Subject domain (e.g., "treatment effect estimation", "stochastic optimization",
-  "high-dim regression", "Markov chain Monte Carlo", "online learning")
-- Main technique keywords (e.g., "M-estimation", "lasso", "kernel regression",
-  "Poisson equation", "doubly robust")
-- Data structure (from Axis 1)
-- Framework (from Axis 2)
-- Regime (from Axis 3)
-
-**Search strategy (parallel agents, T1 priority, recent first)**:
-
-```
-Agent 1: Recent T1 journal papers (last 3 years preferred, 5 years max)
-  Search: [topic] + [technique] + [framework keyword]
-  Venues filter: AoS, Biometrika, JASA, JRSS-B, Econometrica, JOE, JBES, RESS,
-                  JMLR, Annals of Probability, Bernoulli, EJS, Stat Sinica
-  Source: WebFetch on Semantic Scholar API with venue + year filter
-  
-Agent 2: Recent T1 conference papers (last 3 years preferred)
-  Search: same topic signature
-  Venues filter: NeurIPS, ICML, ICLR, COLT, AISTATS, AAAI, KDD, UAI
-  Source: WebSearch with site filter + arXiv with venue annotation
-
-Agent 3: Most cited recent papers in this framework (last 5 years, ≥30 citations)
-  Search: broader topic
-  Source: Semantic Scholar sorted by citation count
-  Purpose: identify the "current consensus" framework
-```
-
-**For each found paper, extract**:
-- Title, authors, year, venue, citation count
-- How THEY classified their problem on the three axes (data type, framework, regime)
-- What assumptions they use (compare with our paper's assumptions)
-- What rates they prove
-- What techniques they use
-
-**Build the Literature Anchor Table**:
-
-```markdown
-## Recent T1 Papers in This Framework (top 5-10)
-
-| # | Paper | Venue (Year) | Cite | Their Axis 1 | Their Axis 2 | Their Axis 3 | Key technique |
-|---|-------|-------------|------|--------------|--------------|--------------|---------------|
-| 1 | Chen & Li (2024) | AoS | 25 | mixing TS | SEMI | CLA | Orthogonal scores + HAC |
-| 2 | Zhang et al. (2023) | Econometrica | 80 | mixing TS | SEMI | CLA + FS | Cross-fitting + DML |
-| 3 | Wang & Park (2024) | JASA | 12 | mixing TS | NONPAR | CLA | Sieve + peeling |
-| 4 | Kim (2023) | NeurIPS | 50 | i.i.d. | SEMI | HD | RSC + LASSO |
-| 5 | ... |
-```
-
-**Classification cross-check**:
-
-If the literature evidence DISAGREES with the paper-internal inference, flag this
-explicitly:
-
-```markdown
-## Classification Validation Report
-
-### Axis 1 (Data): paper says i.i.d.
-Literature check: Of 10 recent papers on the same topic ("dynamic treatment effect 
-under adaptive randomization"), 7 frame it as sequential-adaptive, 2 as i.i.d.-with-
-conditioning, 1 as Markov.
-Verdict: ⚠ MISMATCH — paper's i.i.d. framing may be unconventional for this topic.
-Recommendation: Reclassify as `SEQ` and re-examine i.i.d. assumption.
-
-### Axis 2 (Framework): paper says parametric
-Literature check: 8/10 recent papers use semiparametric framework with nuisance.
-Verdict: ⚠ POSSIBLE MISMATCH — modern treatment may have shifted to SEMI.
-Note: If paper genuinely is PAR, this is fine but flag as a positioning issue.
-
-### Axis 3 (Regime): paper says classical asymptotic
-Literature check: 6/10 recent papers prove non-asymptotic bounds.
-Verdict: 🟡 TREND — field is moving toward finite-sample; classical is acceptable
-but consider adding finite-sample version.
-```
-
-**Output to user (Step 0.5C — forced confirmation)**:
-
-```markdown
-## Draft Framework Classification (please confirm or correct)
-
-### Axis 1: Data Structure
-- Paper-internal inference: [class] (confidence: HIGH/MEDIUM/LOW)
-- Paper evidence: "Section 2 line 47 defines X_i as i.i.d. samples from P"
-- Literature check (last 3-5 years, T1 only): X of N recent papers in this topic
-  use the same framing; Y use [alternative]
-- Verdict: ✅ CONSISTENT / ⚠ MISMATCH / 🟡 TREND
-- Sample recent T1 papers in same framing:
-  • Chen & Li (2024, AoS, 25 cites)
-  • Zhang et al. (2023, Ectrica, 80 cites)
-
-### Axis 2: Modeling Framework
-- Paper-internal inference: [parametric / semiparametric / nonparametric / structured-nonpar]
-- Paper evidence: "Parameter θ ∈ R^d with d fixed" / "Target β with nuisance η(·)"
-- Literature check: X of N recent T1 papers use [same framework]; trend = [observation]
-- Verdict: ✅ / ⚠ / 🟡
-- Sample papers: ...
-
-### Axis 3: Asymptotic Regime
-- Paper-internal inference: [classical / proportional / high-d sparse / non-asymptotic / online]
-- Paper evidence: "Theorem 1 states 'as n→∞' with no d dependence"
-- Literature check: X of N recent papers prove [same regime]; field trend = ...
-- Verdict: ✅ / ⚠ / 🟡
-- Sample papers: ...
-
-### Cross-axis consistency
-- Does the (Data, Framework, Regime) triple match common combinations in literature?
-- Are there standard "default" choices being deviated from? (e.g., NEMS is usually
-  framed as SEMI + finite-sample, but this paper uses PAR + classical)
-
-### Multi-regime papers
-If the paper proves results in MULTIPLE regimes (common!), list all that apply.
-
-### Literature-recommended pathway hints (preview)
-Based on recent T1 papers in your framework, these relaxation directions are
-TRENDING and likely to be reviewer-asked:
-- [pathway 1 — supported by N recent T1 papers]
-- [pathway 2 — supported by M recent T1 papers]
-- [pathway 3 — emerging direction in last 12 months]
-```
-
-**User actions after seeing this report**:
-1. CONFIRM the classification → proceed to Step 1 with filtered pathways
-2. CORRECT one or more axes → agent updates and reruns the filter
-3. ASK for more detail on a specific paper from the literature anchor table
-4. REQUEST classification under a DIFFERENT venue's framing (e.g., "show me how an
-   Econometrica reviewer would classify this vs a NeurIPS reviewer")
-
-### Literature search for classification and pathways
-
-Query templates by framework axis, the recency and venue gating rules (prefer T1 within
-the last ~5 years; an older paper needs a reason), and worked pathway-relevance examples:
-`../stat-shared-references/theory-search-templates.md`. Venue tiers are rule data in
-`../stat-shared-references/scripts/venue_tiers.py`.
+Templates of the table, the validation report and the message:
+`references/classification-templates.md`.
 
 Gate: a classification or pathway asserted without literature support is a draft, not a
-finding. Confirm the framework classification against recent T1 papers before running any
-relaxation analysis on it.
+finding.
 
 ## Step 1: Assumption Relaxation Analysis
 
@@ -651,9 +551,7 @@ For each gap between this paper and the frontier:
 | Heavy tails | Lugosi & Mendelson (2019) | Bounded 2nd moment only | Median-of-means wrapper | HARD | MEDIUM |
 ```
 
----
-
-## Step 5B: Codex Independent Assessment (if Codex MCP available)
+### 5D: Codex Independent Assessment (if Codex MCP available)
 
 Send the sharpening analysis to Codex per `../stat-shared-references/codex-protocol.md`
 for an independent read on three questions: which relaxations are genuinely feasible,
@@ -667,6 +565,8 @@ they differ.
 
 Reconciliation shape and a worked exchange:
 `../stat-shared-references/examples/theory-sharpen-codex-example.md`.
+
+---
 
 ## Step 6: Improvement Roadmap
 
@@ -713,123 +613,38 @@ a dimension silently changes the ranking the formula produces.
 
 ### 6C: Per-Improvement Specification
 
-For each top-ranked improvement, write:
+For each top-ranked improvement, write a section with these parts (worked specimen:
+`references/report-templates.md`):
 
-```markdown
-## Improvement I-1: Remove log factor in Theorem 3
-
-### Current state
-Theorem 3 claims ‖θ̂ − θ*‖ = O(√(d log n / n)) uniformly over Θ.
-The log n factor comes from a union bound over an ε-net in the proof of Lemma D.4.
-
-### Target state
-Replace with ‖θ̂ − θ*‖ = O(√(d / n)), matching the minimax lower bound.
-
-### Technique
-Replace ε-net + union bound (Lemma D.4, lines 842-867) with Dudley's entropy
-integral or generic chaining (Talagrand 2014).
-
-### Which proof steps change
-- Lemma D.4: replace entirely with chaining-based uniform bound
-- Theorem 3 proof: update the line citing Lemma D.4's bound
-- No other lemmas affected (D.4 is used only by Theorem 3)
-
-### Literature support
-| Reference | Venue (Tier) | Credibility | What it provides |
-|-----------|-------------|-------------|------------------|
-| Talagrand (2014), Upper and Lower Bounds for Stochastic Processes | Springer (T1) | GOLD | Generic chaining removes log factors |
-| van der Vaart & Wellner (1996), Weak Convergence, Ch. 2.5 | Springer (T1) | GOLD | Dudley entropy integral |
-| Wainwright (2019), High-Dimensional Statistics, Ch. 14 | Cambridge (T1) | GOLD | Localized Rademacher complexity |
-
-### Alignment impact
-- Resolves log n discrepancy between theoretical rate and empirical rate in Fig 4
-- Makes the bound match the information-theoretic lower bound exactly
-
-### Downstream effects
-- Theorem 3 rate improves: this propagates to Corollary 3.1 and Section 5 applications
-- No assumptions change → all existing results remain valid
-
-### Estimated effort
-MEDIUM — requires rewriting one lemma proof (Lemma D.4) using chaining technique.
-The technique is standard in empirical process theory.
-
-### Connection to pipeline
-- If accepted: feed to `/proof-repair` as a voluntary improvement (not a bug fix)
-- The new Lemma D.4 proof should be written via `/proof-writer` with full rigor
-```
+1. **Current state**: the claim, and the proof step behind the weakness, by lemma and line.
+2. **Target state**: the new statement, and what it then matches (a lower bound, a competitor, the
+   model).
+3. **Technique**, and which proof steps change. Name the results that use the changed lemma.
+4. **Literature support**: reference, venue tier, credibility, what it provides.
+5. **Alignment impact**: the gap of Steps 3 and 4 that it closes.
+6. **Downstream effects**: which statements change, and whether any assumption does.
+7. **Estimated effort**, and the skill it goes to: `/proof-repair` as a voluntary improvement (not a
+   bug fix); a new proof is written by `/proof-writer` with full rigor.
 
 ---
 
 ## Step 7: Write SHARPEN_REPORT.md
 
-Write `papers/<paper-name>/SHARPEN_REPORT.md`:
+Write `papers/<paper-name>/SHARPEN_REPORT.md` with these sections (skeleton:
+`references/report-templates.md`):
 
-```markdown
-# Theory Sharpening Report: [Paper Title]
-
-## Executive Summary
-- Assumptions analyzed: N
-- Relaxable assumptions: K (M with T1 literature support)
-- Rates analyzed: R
-- Sharpenable rates: S
-- Theory-model gaps: G_M
-- Theory-experiment gaps: G_E
-- Top priority improvements: [list top 3]
-
-## Theory-Model-Experiment Alignment Matrix
-[From Step 0C]
-
-## Assumption Relaxation Opportunities
-### Feasible (T1 literature support)
-[table]
-### Possible (T2/T3 support or new technique needed)
-[table]
-### Infeasible (fundamental barriers)
-[table]
-
-## Rate Sharpening Opportunities
-### Achievable (known techniques)
-[table]
-### Research-level (requires new ideas)
-[table]
-
-## Minimax Optimality Status
-| Result | Current rate | Minimax lower bound | Optimal? | Gap source |
-
-## Theory-Model Gaps
-[From Step 3A-3C, with resolution strategies]
-
-## Theory-Experiment Gaps
-[From Step 4A-4C, including contradictions]
-
-## Competitive Positioning
-[From Step 5B — how this paper compares to state of the art]
-
-## Codex Cross-Assessment (independent second opinion)
-### Agreement summary
-- Findings where Claude + Codex agree: X (HIGH confidence)
-- Findings where they disagree: Y (needs human review ⚠)
-- Findings only Codex found: Z (added to roadmap)
-[From Step 5B Codex reconciliation table]
-
-## Improvement Roadmap (prioritized)
-[From Step 6B — ranked improvements with scores, integrating Codex findings]
-
-## Detailed Improvement Specifications
-[From Step 6C — one section per top improvement]
-
-## New References
-| # | Key | Full citation | Venue (Tier) | Credibility | Supports |
-[All references found, venue-tiered]
-
-## Recommended Actions for Authors
-### Quick wins (1-2 days each)
-1. [improvement]
-### Medium effort (1-2 weeks each)
-1. [improvement]
-### Future work suggestions
-1. [improvement]
-```
+| Section | Content |
+|---------|---------|
+| Executive summary | counts of assumptions, rates and gaps, how many can be improved, and the top three |
+| Alignment matrix | Step 0C |
+| Assumption relaxation | feasible (T1 support); possible (weaker support, or a new technique is needed); infeasible (fundamental barrier) |
+| Rate sharpening | achievable with known techniques; research-level. Then the minimax status of each result |
+| Theory-model and theory-experiment gaps | Steps 3 and 4 with resolutions, contradictions included |
+| Competitive positioning | Step 5B |
+| Codex cross-assessment | agreements, disagreements left for the author to decide, findings only Codex made (Step 5D) |
+| Roadmap and specifications | Steps 6B and 6C |
+| New references | full citation, venue tier, credibility, what each supports |
+| Recommended actions | quick wins, medium effort, future work |
 
 Also write supporting files:
 - `papers/<paper-name>/sharpen_references.bib` — BibTeX for all new references
@@ -853,33 +668,14 @@ For a targeted analysis of a SINGLE aspect:
 
 ## Output Summary
 
-When complete, report to user:
+When complete, report to the user:
 
-```
-Theory sharpening analysis complete for [Paper].
-
-Alignment status:
-├── Theory-Model:      X aligned, Y gaps found
-├── Theory-Experiment: X aligned, Y gaps, Z contradictions
-└── Literature position: [ahead of / on par with / behind] frontier
-
-Improvement opportunities:
-├── Assumption relaxation:  K feasible (M with T1 refs)
-├── Rate sharpening:        S achievable
-├── Model exploitation:     E unexploited properties
-└── Experiment coverage:    G untested predictions
-
-Top 3 priorities:
-1. [I-1: description] — Score: 35, T1 refs available
-2. [I-2: description] — Score: 33, T1 refs available
-3. [I-3: description] — Score: 30, needs new analysis
-
-Files created:
-├── SHARPEN_REPORT.md — full analysis
-├── sharpen_references.bib — new BibTeX entries
-└── audit/08_sharpen/ — per-improvement details
-
-Next steps:
-  /proof-repair papers/my-paper/ — to implement chosen improvements
-  /proof-writer [specific improved claim] — to write new proofs
-```
+- the alignment status, theory with model and theory with experiments: how many results are aligned on
+  each, how many gaps and how many contradictions there are; and the position relative to the literature
+  (ahead of, on par with, or behind the frontier);
+- how many relaxations are feasible (with T1 support), how many rates can be sharpened, which model
+  properties go unused, and which predictions are untested;
+- the top three improvements with their scores and support;
+- the files written: `SHARPEN_REPORT.md`, `sharpen_references.bib`, `audit/08_sharpen/`;
+- the next steps: `/proof-repair papers/my-paper/` for the improvements the author chooses, and
+  `/proof-writer [improved claim]` for the new proofs.

@@ -20,6 +20,10 @@ model, effort, sandbox and cwd. What that means for callers:
 - Pass only `prompt`, `model`, `config`, `sandbox` and `cwd`. The bridge silently ignores
   `approval-policy`, `base-instructions` and `developer-instructions`, so a constraint placed there
   never reaches the reviewer. Put it in the prompt.
+- Follow the schema of the server you have; the call blocks in the skills show the bridge form.
+  `codex-cli-mcp-slim` takes `config` as a string array (`["model_reasoning_effort=medium"]`), `cd` for
+  the working directory, `skip_git_repo_check: true` outside a git repository, and `thread_id` in
+  `codex-reply`, whose sandbox comes from the configuration and not from the original thread.
 - Pin `model: gpt-6.3-astra` on the first call of every thread. It needs codex-cli 0.172 or
   later; an older CLI fails with `model_not_in_accessible_catalog`.
   The pin is not optional: `proofaudit` begins every fresh thread under the `review_fixed` model in
@@ -60,8 +64,6 @@ design, simulation plan, etc.) using its own reasoning.
 
 ### Round 2 — Send to Codex with adversarial framing
 ```
-> **Call schema (codex-cli-mcp-slim, 2026-11-12):** `config` is a string array (`["model_reasoning_effort=medium"]`), `codex-reply` takes `thread_id` (the result still returns `threadId`), the working directory is `cd`, and there is no `approval-policy`. Pass `skip_git_repo_check: true` when the working directory is not a git repo. `codex-reply` takes its sandbox from config, not from the original thread.
-
 mcp__codex__codex:
   model: gpt-6.3-astra
   config: {"model_reasoning_effort": "medium"}   # one tier for every call; see Reasoning Effort Ladder

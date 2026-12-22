@@ -132,6 +132,7 @@ sys.path.insert(0, str(HERE))
 
 import difflib  # noqa: E402
 
+import citation_lock  # noqa: E402
 import proof_index as pi  # noqa: E402
 import proof_gap_scan_rules as gap_rules  # noqa: E402
 import tex_theorems as tt  # noqa: E402
@@ -140,10 +141,11 @@ import theory_polish_scope as scope  # noqa: E402
 import theory_polish_structure as structure  # noqa: E402
 from theory_polish_structure import closure as _closure, key as _key, uses as _uses  # noqa: E402
 
-SCRIPT_VERSION = "1.5.0"
+SCRIPT_VERSION = "1.6.0"
 
 _HYP_LABEL_RE = re.compile(rules.HYPOTHESIS_LABEL_RE)
 _LEAD_RE = re.compile(rules.HYPOTHESIS_LEAD_RE)
+_LEAD_SKIP = [re.compile(r) for r in (rules.LEAD_LAYOUT_RE, rules.LEAD_WRAPPER_RE, rules.LEAD_CITATION_RE)]
 _DISPLAY_RE = re.compile(rules.DISPLAY_RE)
 _LIST_RE = re.compile(rules.LIST_RE)
 _STEP_RE = re.compile(rules.GENERIC_STEP_RE)
@@ -693,10 +695,36 @@ def _first_clause(sentence: str) -> str:
     return sentence
 
 
+def _skip_lead(text: str) -> str:
+    """Drop what stands before the first words of a statement: layout and font commands, a wrapper
+    macro, a citation used as a title, a parenthesis (an attribution, a title, an item label), and
+    the opening of a list."""
+    while True:
+        m = next((m for m in (r.match(text) for r in _LEAD_SKIP) if m and m.end()), None)
+        if m:
+            text = text[m.end():]
+            continue
+        m = re.match(r"\\begin\s*\{(?:enumerate|itemize|description)\*?\}|\\item(?![A-Za-z])", text)
+        if m:
+            _, after = pi.parse_opt_arg(text, m.end(), len(text))
+            text = text[max(after, m.end()):]
+            continue
+        if text.startswith("("):
+            depth = 0
+            for i, ch in enumerate(text):
+                depth += (ch == "(") - (ch == ")")
+                if depth == 0:
+                    break
+            if depth == 0:
+                text = text[i + 1:].lstrip(" \t\r\n}.:,")
+                continue
+        return text
+
+
 def _first_sentence(body: str) -> str:
     _, after = pi.parse_opt_arg(body, 0, len(body))
     text = body[after:] if after else body
-    text = re.sub(r"\\label\s*\{[^}]*\}", "", text).strip()
+    text = _skip_lead(re.sub(r"\\label\s*\{(?:[^{}]|\{[^{}]*\})*\}", "", text).strip())
     m = re.search(r"(?<!\\)[.](?:\s|$)|\\\[|\\begin\{", text)
     return text[: m.start()] if m else text
 
@@ -780,15 +808,9 @@ def check_package_obligation(ref: Optional[str], base: Optional[Path]) -> Option
 
 
 def parse_lock_rows(path: Path) -> tuple:
-    """(rows, has_reference_column) of cited_results.lock.md; rows are {site, reference, purpose}.
-    proof_architecture_check.parse_lock() keeps only site -> purposes and stays unchanged."""
-    import proof_architecture_check as pac
-    text = _active_markdown(path.read_text(encoding="utf-8-sig", errors="replace"))
-    rows, _, _ = pac.parse_table(text, ["citation site", "citation purpose"])
-    has_ref = any("reference" in r.cells for r in rows or [])
-    return ([{"site": pac._cell(r.cells.get("citation site", "")),
-              "reference": pac._cell(r.cells.get("reference", "")),
-              "purpose": pac._cell(r.cells.get("citation purpose", ""))} for r in rows or []], has_ref)
+    """(the rows in force of cited_results.lock.md, what cannot be read in it). A retired row supports no citation."""
+    rows, problems = citation_lock.read(path)
+    return citation_lock.in_force(rows), problems
 
 
 def _bibkey(reference: str) -> str:
@@ -859,7 +881,7 @@ def check_replacements(B: Side, A: Side, replacements: dict, renames: dict, sepa
         mains, _, _ = pac.parse_table(register.read_text(encoding="utf-8-sig", errors="replace"),
                                       ["id", "main result", "planned role", "tex label"])
         main_labels = {_norm_map_key(pac._cell(r.cells.get("tex label", "")), separate) for r in mains or []}
-    lock_rows, lock_has_ref = parse_lock_rows(lock) if lock is not None else (None, False)
+    lock_rows, unread = parse_lock_rows(lock) if lock is not None else (None, [])
     after_refs = set()
     for d in A.docs:
         after_refs |= {_key(d["role"], t, separate) for _, t in pi.iter_refs(active_text(d["text"]))}
@@ -911,12 +933,18 @@ def check_replacements(B: Side, A: Side, replacements: dict, renames: dict, sepa
             else:
                 rows = [r for r in lock_rows if r["site"] == spec["target"]
                         and r["purpose"] in rules.REPLACEMENT_LOCK_PURPOSES]
-                if not rows:
+                if unread:
+                    F.append(("replacement_lock_invalid", f"{lock.name} cannot be read, {unread[0]}"))
+                elif not rows:
                     F.append(("replacement_lock_invalid", f"lock site {spec['target']!r} is missing or not "
-                              "standard_tool / load_bearing (a row for the same paper at another site does not count)"))
-                elif not lock_has_ref or any(not _bibkey(r["reference"]) for r in rows):
+                              "standard_tool / load_bearing (a row that was retired, or one for the same paper at another "
+                              "site, does not count)"))
+                elif any(not _bibkey(r["reference"]) for r in rows):
                     F.append(("replacement_lock_invalid", f"lock site {spec['target']!r}: a matching row has no "
                               "usable Reference (paper:<bibkey>#<result_id>)"))
+                for r in rows:
+                    F += [("replacement_lock_invalid", f"lock site {spec['target']!r}, the {r['purpose']} row for "
+                           f"{r['reference']}: {gap}") for gap in citation_lock.proof_gaps(r)]
                 refs = {r["reference"].strip() for r in rows if _bibkey(r["reference"])}
                 if len({(r["reference"].strip(), r["purpose"]) for r in rows}) > len(refs):
                     reviews.append(("replacement_use_unverified",
@@ -1486,7 +1514,7 @@ def _style_signals(A: Side, separate: bool, add, before_all: Optional[str]) -> N
                     A.kinds.get(_key(au.source, t, separate)) in rules.HYPOTHESIS_KINDS
                     for _, t in pi.iter_refs(clause))):
                 add("statement_no_hypothesis_lead", "CANDIDATE",
-                    f"{k}: the statement does not open with its hypotheses.", **where)
+                    f"{k}: the statement does not open with its hypotheses or its setting.", **where)
         if au.kind in rules.DISPLAY_KINDS and not _DISPLAY_RE.search(au.body):
             add("statement_no_display", "CANDIDATE", f"{k}: no displayed conclusion.", **where)
 

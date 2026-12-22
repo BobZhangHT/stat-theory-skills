@@ -831,11 +831,15 @@ _NAMED_AFTER = re.compile(
     r"(?![A-Za-z])", re.I)
 
 
+_PROOF_EDGE_RE = re.compile(r"\\(?:begin|end)\s*\{\s*proof[^{}]*\}", re.I)
+
+
 def _citation_role(text, lo, hi, pos, end):
     """What the citation text[pos:end] inside a proof does, read from the words of its sentence: "names" (says what
     is proved or where a condition stands, and no word of use comes before it), "closes" (the naming word is the
     last telling one: "By Lemma 2, this completes the proof of Theorem 1"), or None (it may use the result)."""
-    before = re.sub(r"\$[^$]*\$|\\\((?:.|\n)*?\\\)", " M ", text[max(lo, pos - 300):pos])
+    before = _PROOF_EDGE_RE.sub(" . ", text[max(lo, pos - 300):pos])        # "\end{proof}" is no word of the sentence
+    before = re.sub(r"\$[^$]*\$|\\\((?:.|\n)*?\\\)", " M ", before)
     before = re.split(r"(?<=[.;:!?])\s", re.sub(r"\s+", " ", _CS_RE.sub(" ", before)))[-1]
     using = list(_USING.finditer(before))
     naming = [m for m in _NAMING.finditer(before)       # "by the proof of Theorem 1" uses it

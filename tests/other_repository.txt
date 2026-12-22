@@ -2,4 +2,5 @@
 stat-shared-references/scripts/bound_terms_check.py
 stat-shared-references/scripts/cache_queue_lint.py
 stat-shared-references/scripts/stat_consistency.py
+stat-shared-references/stat-evidence-checks.md
 stat-shared-references/stat-theory-writing.md

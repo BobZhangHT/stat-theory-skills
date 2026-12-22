@@ -18,8 +18,11 @@ What it produces
   each proof is attached to the result its title names, else to the statement
   it directly follows, else to the result its "Proof of ..." heading names,
   else to the only candidate (INFO attribution_inferred). Text under such a
-  heading without a proof environment is a proof too. Several candidates give
-  a WARN attribution_ambiguous and a title naming an unknown result a WARN
+  heading without a proof environment is a proof too. After the environment,
+  text counts when it goes on with the proof or ends it; what is left out is
+  listed (proof_end_unclear: WARN when it argues and does not say what it
+  belongs to, INFO otherwise). Several candidates give a WARN
+  attribution_ambiguous and a title naming an unknown result a WARN
   proof_title_unresolved (it never guesses).
 - Dependency edges: `depends_on` (refs the proof USES) versus `mentions`
   (refs in prose such as "is only needed later in Theorem~\\ref{..}" or in
@@ -70,7 +73,7 @@ import proof_attribution as attribution  # noqa: E402
 import proof_index_rules as rules  # noqa: E402
 import tex_theorems as tt  # noqa: E402
 
-SCRIPT_VERSION = "1.3.0"
+SCRIPT_VERSION = "1.4.0"
 
 FREEZE_SCHEMA = "proof_index.statements/1"
 
@@ -599,13 +602,26 @@ class _View:
     """A Doc as proof_attribution reads it."""
 
     def __init__(self, k: int, doc: Doc, text: str):
-        self.k, self.role, self.text = k, doc.role, text
+        self.k, self.doc, self.role, self.text = k, doc, doc.role, text
 
     def at(self, path, pos):
         return pos if path == self.k else None
 
     def where(self, pos):
         return self.k, pos
+
+    def lines(self, lo, hi):
+        """The range as "file:first-last", one entry for each file it passes through."""
+        spots: list = []
+        for part in self.text[lo:hi].split("\n"):
+            if part.strip():
+                f, line = self.doc.origin(lo)
+                if spots and spots[-1][0] == f:
+                    spots[-1][2] = line
+                else:
+                    spots.append([f, line, line])
+            lo += len(part) + 1
+        return ", ".join(attribution.line_range(*s) for s in spots)
 
 
 HOW = {"title": "explicit-title", "adjacent": "nearest-unproved", "nearest": "nearest-unproved",
@@ -683,6 +699,12 @@ def attribute_proofs(docs: list, recs: list, known: set, findings: list, registr
                 "proof_title_unresolved", "WARN", "MEDIUM",
                 f"{f}:{ln} the proof titled '{x['title']}' is {credit}: {x['reason']}.", where,
                 "Name the result by \\ref, or compile so that its printed number can be read from the .aux."))
+        elif x["code"] == "proof_end_unclear":
+            findings.append(_finding(
+                "proof_end_unclear", "WARN" if x["credits"] else "INFO", "MEDIUM" if x["credits"] else "LOW",
+                f"{f}:{ln} under '{x['title']}': {x['reason']}.", where,
+                "If this text belongs to the proof, move the end of the environment behind it; if it is a comment on the "
+                "proof, nothing is needed."))
         elif x["code"] == "proof_without_argument":
             findings.append(_finding(
                 "proof_without_argument", "WARN", "MEDIUM",

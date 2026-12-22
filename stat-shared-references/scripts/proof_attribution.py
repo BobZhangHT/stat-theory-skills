@@ -5,7 +5,12 @@ Evidence, strongest first:
   title      the proof's own title names the result, by \ref or by printed number through a current .aux
   adjacent   the untitled proof directly follows the statement (or its \restatable repetition)
   heading    the proof stands under "Proof of <result>" (a section, or a bold run-in heading), with no
-             unproved result in between; without a proof environment the text under that heading is the proof
+             unproved result in between; without a proof environment the text under that heading is the proof.
+             Of the text after a proof environment there, only what says that the proof goes on counts: a heading such
+             as "Step 2", or "It remains to show" right after the environment. The rest is left out, and
+             proof_end_unclear lists all of it by its lines, headings and formulas too; when it argues, or the section
+             goes on with the proof or ends it after that text, the result waits for a person's answer. It also waits
+             when the text counts and makes two proofs rest on one another
   nearest    the one unproved result between the last section heading and the proof
   only       the one unproved result before the proof
 Several candidates, or a title that names a result which cannot be found, credit nobody and are reported:
@@ -26,11 +31,288 @@ _BLANK_RE = re.compile(r"\\label\s*\{[^{}]*\}|\\(?:small|med|big)skip(?![A-Za-z@
                        r"\\(?:noindent|par|indent|hfill|clearpage|newpage|qed|qedhere|centering)(?![A-Za-z@])|[\s~]")
 
 
+# ---------------------------------------------------------------- the text after a proof environment
+# The author has ended the proof, and text goes on under the heading. No list of words can tell a last step from a comment
+# in every case ("The bound agrees with that of Theorem 2"), so the text counts only where it says that the proof goes on.
+# All else is a question for a person: the lists below hold plain cases, and what they do not know is asked.
+_KINDS = r"(?:" + "|".join(tt.KIND_WORDS[k] for k in PROVABLE) + r")(?![A-Za-z])"
+_PART = r"(?:cases?|parts?|claims?|directions?|inequalit(?:y|ies)|bounds?|terms?|steps?|statements?|assertions?|items?)"
+_OWN_PART = (                       # "the second claim", "part (b)", "(ii)"; not "the lower bound", which may be a new claim
+    r"(?:(?:the\s+)?(?:(?:first|second|third|fourth|last|other|remaining|general|reverse|opposite)\s+)+" + _PART +
+    r"(?![a-z])|(?:the\s+)?" + _PART + r"\s*\(?(?:[ivx]+|[a-z]|\d+)(?![a-z])|(?:the\s+)?converse(?![a-z])|"
+    r"\((?:[ivx]+|[a-z]|\d[\d.]*|\x01\d+\x02)\))")
+_SECTION = r"(?:this|the|our)\s+(?:(?:sub)?section|paper|appendix|discussion)\b"
+_LEAD = (r"(?:(?:now|then|next|finally|lastly|first(?:ly)?|second(?:ly)?|third(?:ly)?|here|below|also|still|briefly|only|must|can|to|we|"
+         r"let\s+us|have\s+to|need\s+to|in\s+what\s+follows)[\s,]+)")
+_STILL_RE = re.compile(             # "It remains to show", "We are left to bound", "To complete the proof"
+    r"\W*(?:(?:it|what|all\s+that|there)\s+(?:(?:now|only|still|thus|therefore)\s+)*remains\s+(?:(?:is|only|now|therefore)\s+)*|"
+    r"we\s+are\s+(?:now\s+)?left\s+)to\s+(?:be\s+)?(?P<verb>[a-z]+)|"
+    r"\W*" + _LEAD + r"+(?:complet|conclud|finish)[a-z]*\b(?!\s+(?:" + _SECTION + r"|by\b|with\b))", re.I)
+_USING_RE = re.compile(             # "It remains to" ... "apply Theorem 2": a step, whatever the theorem says
+    r"(?:use|apply|invoke|combine|insert|plug|substitute|employ|appeal|quote|recall|cite)\Z", re.I)
+_SPEAKS_OF_RE = re.compile(r"(?:discuss|compare|comment|remark|mention|illustrate|describe|introduce|present|review|explain|interpret|"
+                           r"relate|summari[sz]e)\Z", re.I)
+_GOES_ON_RE = re.compile(           # at the start of a paragraph: "We turn to the second case", "For part (b)", "Proof of (ii)"
+    r"\W*(?:" + _LEAD + r"+(?:(?:re)?turn\s+to|consider|treat|handle|address|discuss|deal\s+with|prove|show|establish|verify|check|"
+    r"derive|bound|control)\s+(?:that\s+)?" + _OWN_PART +
+    r"|(?:(?:the\s+)?proofs?\s+(?:of|for)|for|as\s+(?:for|to)|regarding|concerning)\s+" + _OWN_PART + r")", re.I)
+_THEN_RE = re.compile(r"\W*(?:(?:now|then|next|finally|lastly|similarly|likewise)[\s,]+)?", re.I)
+_HEAD_ON_RE = re.compile(r".*\b(?:complet\w+|end|conclusion|rest|remainder|continuation)\b.*\b(?:proof|argument)\b", re.I)
+_STEP_HEAD_RE = re.compile(         # a numbered heading belongs to the proof even when it names a result: "Step 2: apply Theorem 2"
+    r"\W*(?:sub)?(?:case|part|step|stage|phase)\s*\(?(?:[ivx]+|[a-z]|\d+)(?![a-z])", re.I)
+_PROVES_RE = re.compile(r"\W*" + _LEAD + r"+(?:prove|show|establish)\b", re.I)     # "We now prove" ... "Theorem 2"
+_NAMED_RE = re.compile(r"\s*(?:(?:the|our|its)\s+)?(?:(?:proofs?|statements?)\s+(?:of|for)\s+(?:the\s+)?)?"
+                       r"(?P<name>(?P<kind>" + _KINDS + r")\s*(?:\x01\d+\x02|" + tt.NUMBER + r")|\x01\d+\x02)", re.I)
+_MAY_NAME_RE = re.compile(r"\x01|\b" + _KINDS, re.I)
+_TURNS_RE = re.compile(             # "Next we discuss" ... "the scope of Theorem 2", or Theorem 2 itself
+    r"\W*" + _LEAD + r"*(?:discuss|comment\s+on|remark\s+on|compare|present|introduce|describe|illustrate|review|add|give|make|"
+    r"(?:turn|move\s+on)\s+to|(?:conclude|close|end|finish)(?:\s+" + _SECTION + r")?\s+(?:with|by))\s+", re.I)
+_TOPIC_RE = re.compile(
+    r"(?:(?:the|its|their|an?|some|several|few|two|three|possible|further|other|main|brief|short|these)\s+)*"
+    r"(?:scope|implications?|limitations?|significance|interpretations?|literature|(?:related|earlier|previous|existing)\s+"
+    r"(?:work|results|literature)|examples?|applications|extensions|simulations?|experiments?|open\s+(?:questions?|problems?)|"
+    r"remarks?|comments?|discussion)\b", re.I)
+_LABEL_RE = re.compile(r"\W*(?:(?:remarks?|comments?|discussion|examples?)\s*(?:[A-Z]?\d[\d.]*\s*)?(?:\([^()]*\)\s*)?[.:](?=\s|\Z)|"
+                       r"it\s+(?:remains|is)\s+(?:an\s+)?(?:\w+\s+)?open\b)", re.I)
+_ASIDE_RE = re.compile(
+    r"\W*(?:(?:some|further|additional|other|final|concluding|technical|historical|general)\s+)*(?:remarks?|comments?|discussion|"
+    r"examples?|simulations?|literature|related\s+work|bibliographic(?:al)?\s+notes|(?:auxiliary|technical|supporting|additional|"
+    r"further|other|preliminary)\s+(?:results|lemmas|theorems|propositions|corollaries))"
+    r"(?:\s*[A-Z]?\d[\d.]*)?(?:\s*\([^()]*\))?(?:\s+(?:on|about|concerning|regarding)\b.*)?\W*\Z", re.I)
+_OPENS_RE = re.compile(             # right before a statement: "The following lemma is a consequence of Theorem 2."
+    r"\W*(?:(?:the|our)\s+)?(?:following|next)\s+(?:\w+\s+)?(?:results?|theorems?|lemmas?|propositions?|corollar(?:y|ies))\s+(?:"
+    r"(?:is|are)\s+(?:(?:an?|the|our)\s+)?(?:\w+\s+)?(?:immediate|direct|consequences?|results?|corollar(?:y|ies)|extensions?|"
+    r"analogues?|versions?|generali[sz]ations?|counterparts?|variants?|special\s+cases?)|"
+    r"(?:extends?|generali[sz]es?|strengthens?|refines?|complements?|summari[sz]es?|concerns?|illustrates?))\b", re.I)
+_CLOSES_RE = re.compile(            # "This completes the proof of Theorem 1", "The proof is complete", "which proves the claim"
+    r"\b(?:(?:(?:complet|conclud|finish|end)(?:es|s|ed|ing)\s+(?:(?:the|our|this|its)\s+)?(?:\w+\s+)?(?:proof|argument)s?|"
+    r"(?:proof|argument)s?(?P<of>\s+(?:of|for)\s[^.]{1,80}?)?\s+is\s+(?:(?:now|thus|then|therefore|hence|also)\s+)*"
+    r"(?:completed?|finished|concluded|done))|"
+    r"(?P<claim>(?:proves|establishes)\s+(?:the|our)\s+(?:theorem|lemma|proposition|corollary|claim|result|assertion|statement))|"
+    r"(?P<mark>q\.?\s?e\.?\s?d))\b", re.I)
+_NOT_YET_RE = re.compile(r"\b(?:not|never|almost|nearly|essentially|if|once|when|until|before|after|unless|would|could|might)\b[^,;]*\Z",
+                         re.I)
+_THE_RESULT_RE = re.compile(r"\s*(?:the|our|this)\s+(?:main\s+)?(?:theorem|lemma|proposition|corollary|result)\b", re.I)
+_OF_RE = re.compile(r"\s*(?:of|for)\b", re.I)
+_BARE_RE = re.compile(r"(?:\W|\b(?:this|that|which|it|and|also|now|so|thus|hence|therefore|then|finally|with|the|of|for)\b)*\Z", re.I)
+_MARK_RE = re.compile(r"\\(?P<qed>qed(?:here|symbol)?)?(?(qed)|(?:(?:black)?square|Box|[hH]almos|eop))(?![A-Za-z@])[\s$}]*\Z")
+_REASON_RE = re.compile(            # makes a sentence more than an announcement
+    r"\b(?:by|hence|thus|therefore|consequently|whence|since|because|so|which|then|holds?|follows?|impl(?:y|ies)|yields?|gives?|"
+    r"shows?|proves?|establish(?:es)?|leads?|to\s+(?:show|prove|get|obtain|bound|derive|establish|conclude|complete|finish))\b", re.I)
+_ARGUES_RE = re.compile(            # in the words of a stretch or in its source: it may be an argument
+    r"\x01|" + _KINDS + r"\s+" + tt.NUMBER + r"|\b(?:by|hence|thus|therefore|consequently|accordingly|whence|since|because|so|then|let|"
+    r"suppose|assume|using|via|from|appl(?:y|ies|ying)|combin(?:e|es|ing)|substitut\w+|follows?|impl(?:y|ies)|yields?|gives?|shows?|"
+    r"proves?|establish(?:es)?|leads?|needs?|needed|used|requires?|required|we\s+(?:have|obtain|get|conclude|deduce|find|see|note))\b|"
+    r"\\\[|\$\$|\\begin\s*\{(?:equation|align|gather|multline|eqnarray)|[=<>\u2264\u2265]|"
+    r"\\(?:leq?|geq?|lesssim|gtrsim|to|sim|approx|equiv|subset\w*|in)(?![A-Za-z])", re.I)
+_LAYOUT_RE = re.compile(r"\\(?:label|begin|end|[vh]space\*?)\s*\{[^{}]*\}|\\[vh]skip" + tt.GLUE)
+_NOTHING_RE = re.compile(
+    _LAYOUT_RE.pattern + r"|\\\\\*?(?:\s*\[[^\[\]]*\])?|\\(?:[\s,;:!/]|\Z)|\\color\s*\{[^{}]*\}|"
+    r"\\(?:set|addto)(?:counter|length)\s*\{[^{}]*\}\s*\{[^{}]*\}|"
+    r"\\(?:(?:small|med|big|good|page|nopage|line|fil)?(?:skip|break)|noindent|par|indent|[hv]fil+|q?quad|hrule|relax|centering|null|strut|"
+    r"(?:new|clear|cleardouble)page|FloatBarrier|(?:normal|footnote|script)size|small|tiny|[lL]arge|LARGE|normalfont|allowdisplaybreaks|"
+    r"(?:it|up|bf|md|sl|sc|rm|sf|tt)(?:shape|series|family)?)(?![A-Za-z@])|[\s~{}$.,;:]")
+_BREAK_RE = re.compile(r"\n[ \t]*\n|\\par(?![A-Za-z@])")
+_DISPLAY_END = r"(?:\\\]|\\end\s*\{[^{}]*\})"
+_SENTENCE_RE = re.compile(
+    r"(?:" + "".join(r"(?<!\b%s)" % x for x in ("cf", r"i\.e", r"e\.g", "vs", "resp", "al", "Eq", "Eqs", "Fig", "Figs", "Sec", "Thm",
+                                               "Lem", "Prop", "Cor")) +
+    r"[.!?][)}\]'\u2019]*(?:\s*(?:" + _DISPLAY_END + r"|\$\$))*|" + _DISPLAY_END + r")\s+(?=[A-Z\\($])")
+
+
+def _nothing(text):
+    """Does this print neither a word nor a formula? An end-of-proof sign is neither; a command that is not known to be
+    layout may be a formula."""
+    return not _NOTHING_RE.sub("", _MARK_RE.sub("", text))
+
+
+def _words(text):
+    """(plain words, references) of a sentence or a heading, the layout before the first word left out."""
+    return tt.plain_title(re.sub(r"^(?:[\s{}~\[\]]|\\[A-Za-z@]+\*?)+", "", _LAYOUT_RE.sub(" ", text)))
+
+
+def _sentences(text, stretches, heads):
+    """(start, end, place) of what stands in the stretches: the headings ("head") and the sentences ("par" for the first one
+    of a paragraph, "" for the others)."""
+    def cut(lo, hi, rx):
+        ends = [m.end() for m in rx.finditer(text, lo, hi)]
+        return [(a, b) for a, b in zip([lo] + ends, ends + [hi]) if a < b]
+    for lo, hi in stretches:
+        for a, b in [h for h in heads if lo <= h[0] < hi] + [(hi, hi)]:
+            for par in cut(lo, a, _BREAK_RE):
+                some = [x for x in cut(*par, _SENTENCE_RE) if not _blank(text[x[0]:x[1]]) or _MARK_RE.search(text[x[0]:x[1]])]
+                yield from ((*x, "" if n else "par") for n, x in enumerate(some))
+            if a < b:
+                yield a, b, "head"
+            lo = b
+
+
+class _Reader:
+    """What a sentence after the proof environment, or a heading there, says about the proof."""
+
+    def __init__(self, whose, statements, text):
+        self.whose, self.statements, self.text = whose, statements, text
+
+    def who(self, words, refs, at):
+        """The result named at words[at:]: "ours" (of the heading), "other", "unknown" (a number that cannot be read), or
+        None when no result is named there."""
+        m = _NAMED_RE.match(words, at)
+        if not m:
+            return None
+        name = re.sub("\x01(\\d+)\x02", lambda x: "\\ref{%s}" % ",".join(refs[int(x.group(1))]), words[m.start("name"):][:200])
+        found = self.whose(name)
+        return found if found != "unknown" or m.group("kind") else None         # a bare \ref may be an equation
+
+    def names(self, words, refs, at=0):
+        """Is another result named in words[at:]? "other", "unknown" (perhaps, by a number that cannot be read) or None."""
+        named = {self.who(words, refs, m.start()) for m in _MAY_NAME_RE.finditer(words, at)}
+        return next((x for x in ("other", "unknown") if x in named), None)
+
+    def speaks(self, words, refs, place, end):
+        """"still" ("It remains to show") or "on" ("(ii)", as an item of a remark may begin too): it says that the proof goes
+        on; "away" (it turns to something else), "proves" (it turns to the proof of another result), "opens" (it announces
+        the statement that follows) or None. What names another result may set the two side by side ("It remains to show that
+        the bound of Theorem 2 is attained"), so it does not go on by itself."""
+        if place != "head" and _LABEL_RE.match(words):
+            return "away"
+        still = _STILL_RE.match(words)
+        if still:
+            verb = still.group("verb") or ""
+            return None if _SPEAKS_OF_RE.match(verb) or self.names(words, refs) and not _USING_RE.match(verb) else "still"
+        if place and (_GOES_ON_RE.match(words) or tt.CONTINUES_RE.match(words, _THEN_RE.match(words).end())):
+            return None if self.names(words, refs) and not (place == "head" and _STEP_HEAD_RE.match(words)) else "on"
+        if place == "head":
+            if _ASIDE_RE.match(words) or self.who(words, refs, 0) == "other":
+                return "away"
+            return "on" if _HEAD_ON_RE.match(words) and not self.names(words, refs) else None
+        proves = place and _PROVES_RE.match(words)
+        if proves and self.who(words, refs, proves.end()) == "other" and not _REASON_RE.search(words, proves.end()):
+            return "proves"
+        turn = _TURNS_RE.match(words)
+        if turn:
+            topic = _TOPIC_RE.match(words, turn.end())
+            if (topic or self.who(words, refs, turn.end()) == "other") and not _REASON_RE.search(words, turn.end()):
+                return "away"
+        opens, at = _OPENS_RE.match(words), min((x for x in self.statements if x >= end), default=None)
+        if opens and at is not None and _blank(self.text[end:at]) and not _REASON_RE.search(words, opens.end()):
+            return "opens"
+        return None
+
+    def ends(self, words, refs, raw):
+        """What ends here: "proof", "part" ("the proof of the upper bound", of whatever it is), "other" (the proof of another
+        result), "mark" (an end-of-proof sign) or None."""
+        found = {"mark"} if _MARK_RE.search(raw) else set()
+        for m in _CLOSES_RE.finditer(words):
+            if _NOT_YET_RE.search(words[:m.start()]):
+                continue
+            if m.group("mark") or m.group("claim"):
+                found.add("mark" if m.group("mark") else "part")
+                continue
+            of = _OF_RE.match(words, m.start("of") if m.group("of") else m.end())
+            other = self.names(words, refs, of.end()) if of else None
+            if other:
+                found.add("other" if other == "other" else "part")
+                continue
+            it = (_NAMED_RE if self.who(words, refs, of.end()) else _THE_RESULT_RE).match(words, of.end()) if of else None
+            rest = words[it.end():m.end("of")] if it and m.group("of") else ""
+            rest += words[max(m.end(), it.end() if it else 0):]
+            found.add("part" if of and not it or re.search(r"[^\W_]", re.sub(r"\\[A-Za-z]+", "", rest)) else "proof")
+        return next((x for x in ("proof", "part", "other", "mark") if x in found), None)
+
+    def bare(self, words, refs):
+        """Does the sentence say nothing but that a proof has ended? Then it speaks of the environment before it."""
+        m = _CLOSES_RE.search(words)
+        return not words or bool(m and _BARE_RE.match(words[:m.start()]) and not self.names(words, refs) and not _ARGUES_RE.search(
+            re.sub("\x01\\d+\x02|" + _KINDS + r"\s+" + tt.NUMBER, "", words[m.end():])))
+
+
+def _after_proof(text, stretches, heads, statements, whose, circle=False):
+    """The text after the last proof environment under a heading, read sentence by sentence: (the stretches that belong to
+    the proof, what is said by the rest [(place, words, why)]).
+    The result has its proof. More of it is what says so: a heading ("Step 2"), or the sentence that comes next after the
+    environment ("It remains to show"), and all that follows up to the next heading. The title of the environment does not
+    count: "Proof of the claim" may prove a step of a proof in running text or the result itself.
+    why: "circle" (all of it, when with it two proofs would rest on one another), "conflict" (the paper goes on with the
+    proof, or ends it, after that text), "argues" (it may be an argument and does not say of what), "" (none of these).
+    statements: where the statements in between begin; whose(name): "ours", "other" or "unknown" for a result named there."""
+    reader, kept, out, left, state = _Reader(whose, statements, text), [], [], [], "closed"
+    # state: also "open" (the proof goes on), "done" (it is said to be complete), "theirs" (the proof of another result, up to
+    # its end), "away" (this paragraph is about something else), "aside" (all under this heading is); out: what was left out
+    # since the environment or the last heading, and may turn out to be followed by more of the proof
+
+    def settle(why=None):
+        for a, b, words, own in out:
+            argues = _ARGUES_RE.search(words) or _ARGUES_RE.search(text[a:b])
+            left.append((a, re.sub("\x01\\d+\x02", "(ref)", words) if re.search(r"[^\W_]", words) else text[a:b],
+                         (own if why is None else why) if argues or why == "conflict" and (a, b) == here[:2] else ""))
+        out.clear()
+
+    for a, b, place in _sentences(text, stretches, heads):
+        (words, refs), sign = _words(text[a:b]), _MARK_RE.search(text[a:b])
+        here = (a, b, words)
+        if _nothing(text[a:b]) and not sign:
+            continue                                    # a line break
+        if circle:
+            out.append((*here, "circle"))
+            continue
+        if place == "par" and state == "away":          # a turn holds for its paragraph, a heading for all that is under it
+            state = "closed"
+        says = reader.speaks(words, refs, place, b)
+        goes_on = says == "still" or says == "on" and (place == "head" or state in ("open", "closed", "done"))
+        if place == "head":
+            settle("conflict" if goes_on else None)
+            state = "open" if goes_on else "aside" if says else "done" if state == "done" else "closed"
+        elif goes_on and state != "open" and (out or state != "closed"):
+            out.append((*here, ""))                     # does it go on with the proof, or with what stands in between?
+            settle("conflict")
+            continue
+        elif goes_on:
+            settle("conflict")
+            state = "open"
+        end = None if place == "head" else reader.ends(words, refs, text[a:b])
+        if says == "opens" and not end:
+            left.append((a, re.sub("\x01\\d+\x02", "(ref)", words), ""))
+        elif state == "theirs" and end == "other":      # "This completes the proof of Theorem 2": all of it was that
+            out.append((*here, ""))
+            settle()
+            state = "closed"
+        elif state == "open" and says not in ("away", "proves"):
+            kept.append((a, b))
+            state = {"proof": "done", "mark": "closed"}.get(end, state)
+        elif end in ("proof", "part", "mark") and state in ("closed", "done") and not out and reader.bare(words, refs):
+            kept.append((a, b))                         # said of the environment
+            state = "done" if end == "proof" else state
+        elif end == "proof" or end == "part" and state != "done" or end == "mark" and (words or sign and sign.group("qed")):
+            out.append((*here, ""))
+            settle("conflict")
+            state = "done" if end == "proof" else state
+        else:
+            state = "theirs" if says == "proves" and state != "open" else "away" if says in ("away", "proves") and state in (
+                "open", "closed") else state
+            out.append((*here, "argues" if state == "closed" else ""))
+    settle()
+    return kept, sorted(left)
+
+
+def _excerpt(said, why):
+    """How the text that is left out begins, and the first of its sentences that makes the result wait."""
+    at = next((i for i, x in enumerate(said) if x[2] == why), 0)
+    out, last = "", -1
+    for i in [i for i in (0, 1, max(2, at)) if i < len(said)]:
+        out += ("; " if i else "") + ("... " if i > last + 1 else "") + "'%s'" % " ".join(said[i][1].split())[:80]
+        last = i
+    return out + (" ..." if last < len(said) - 1 else "")
+
+
+def line_range(path, first, last):
+    return "%s:%d" % (path, first) if first == last else "%s:%d-%d" % (path, first, last)
+
+
 class Flat:
     """One document in reading order: the files joined where they are input. Offsets map back to (file, offset)."""
 
     def __init__(self, role, root, texts, links):
-        self.role, self.chunks, self.starts = role, [], []
+        self.role, self.chunks, self.starts, self.texts = role, [], [], texts
         seen, parts, n = set(), [], 0
 
         def walk(path):
@@ -67,6 +349,15 @@ class Flat:
             if s < e and self.text[s:e].strip():
                 out.append((p, a + s - start, a + e - start))
         return out
+
+    def lines(self, lo, hi):
+        """The flat range as "file:first-last", one entry for each file it passes through."""
+        out = []
+        for p, a, b in self.segments(lo, hi):
+            t = self.texts[p]
+            a, b = a + len(t[a:b]) - len(t[a:b].lstrip()), a + len(t[a:b].rstrip())
+            out.append(line_range(p, t.count("\n", 0, a) + 1, t.count("\n", 0, b) + 1))
+        return ", ".join(out)
 
     def where(self, pos):
         """(file, offset) of a flat offset."""
@@ -134,7 +425,7 @@ def _subtract(lo, hi, holes):
     return [(a, b) for a, b in out if a < b]
 
 
-def attribute(units, proofs, labels, docs, numbering, anchors=(), foreign=None, given=None, unnumbered=None):
+def attribute(units, proofs, labels, docs, numbering, anchors=(), foreign=None, given=None, unnumbered=None, undecided=frozenset()):
     """units: dicts with unit_id, kind, label, title, env, source_path, char_start, char_end;
     proofs: dicts with source_path, char_start, char_end, body_start, body_end, opt (the title or None);
     labels: dicts with label, path, pos; docs: the documents in reading order (Flat, main text first);
@@ -144,7 +435,8 @@ def attribute(units, proofs, labels, docs, numbering, anchors=(), foreign=None, 
     given: unit_id -> [(path, start, end)], the places a person recorded as the proof of a unit (none: it has no
     proof in the source); they replace what the rules below would credit to that unit. A place whose text a title or
     heading gives to another result is void (proof_place_conflict);
-    unnumbered: environment name -> declared title, for the environments that print no number."""
+    unnumbered: environment name -> declared title, for the environments that print no number;
+    undecided: {(doc, start)} of the headings whose text after the proof environment a person has to assign (see circle)."""
     given, unnumbered = given or {}, unnumbered or {}
     label_unit, defs = {}, {}
     for l in labels:
@@ -213,7 +505,7 @@ def attribute(units, proofs, labels, docs, numbering, anchors=(), foreign=None, 
                 and not covers(r, k, lo, hi)]
 
     def report(code, k, pos, title=None, reason=None, candidates=(), credits=()):
-        if any(q == k and a <= pos < b for _uid, q, a, b in recorded):
+        if code != "proof_end_unclear" and any(q == k and a <= pos < b for _uid, q, a, b in recorded):
             return                                      # inside a place that a person has already assigned
         problems.append({"code": code, "doc": k, "pos": pos, "title": title, "reason": reason,
                          "candidates": tuple(candidates), "credits": tuple(credits)})
@@ -384,7 +676,8 @@ def attribute(units, proofs, labels, docs, numbering, anchors=(), foreign=None, 
             proved |= set(with_restated(it["owners"]))
 
     def argues(r, holes):
-        """Is there an argument under a heading outside the given stretches and the headings in between?"""
+        """Is there an argument under a heading (r["body"] to r["end"]) outside the given stretches and the headings in
+        between?"""
         holes = holes + [(a, b) for k, a, b in titles if k == r["doc"] and r["body"] <= a < r["end"]]
         return not tt.no_argument("\n\n".join(docs[r["doc"]].text[a:b] for a, b in _subtract(r["body"], r["end"], holes)))
 
@@ -402,6 +695,44 @@ def attribute(units, proofs, labels, docs, numbering, anchors=(), foreign=None, 
             report("proof_title_unresolved", r["doc"], r["start"], r["title"].text, r["why"])
 
     blocks, hollow = [], []
+
+    after = []                                          # (region, the text after its last environment that counts as proof)
+
+    def cited(k, stretches):
+        """The results that a text names: by a label in their statement or proof, by number, or between the ends of a range."""
+        text, out = docs[k].text, set()
+
+        def units_of(lab):
+            ds, unit = defs.get(lab, ()), label_unit.get(lab, in_statement.get(lab))
+            w = place(ds[0]["path"], ds[0]["pos"], ds[0]["pos"]) if len(ds) == 1 and ds[0].get("pos") is not None else None
+            return {unit} if unit is not None else {o for b in blocks if w and b.doc == w[0] and any(
+                x <= w[1] < y for x, y in b.body) for o in b.owners}
+        for lo, hi in stretches:
+            for _a, _b, lab in tt.iter_refs(text, lo, hi):
+                out |= units_of(lab)
+            for _a, _b, *ends in tt.ref_ranges(text, lo, hi):
+                ends = [s for lab in ends for s in spots if s[3] == label_unit.get(lab)]
+                out |= {s[3] for s in spots if ends and min(ends) < s < max(ends) and kinds[s[3]] == kinds[ends[0][3]]}
+            for a, b in {x[:2] for x in tt.typed_refs(text, lo, hi)}:
+                t = tt.proof_title("Proof of " + text[a:b])
+                out |= set(resolve(t, k)[0]) if t else set()
+        return out
+
+    def circle(r, stretches):
+        """Does the proof of a result that this text names rest on what the heading proves? Whether the text is part of the
+        proof or compares the two, a person has to say: counted, it makes the two proofs rest on one another."""
+        owners, rests = set(with_restated(r["owners"])), {}
+        for b in blocks:
+            for o in b.owners:
+                rests[o] = rests.get(o, set()) | cited(b.doc, (*b.head, *b.body))
+        todo, seen = list(cited(r["doc"], stretches) - owners), set()
+        while todo:
+            u = todo.pop()
+            if u in owners:
+                return True
+            todo += rests.get(u, set()) - seen
+            seen.add(u)
+        return False
 
     def credit(owners, **more):
         owners = tuple(o for o in with_restated(owners) if o not in given)
@@ -481,6 +812,38 @@ def attribute(units, proofs, labels, docs, numbering, anchors=(), foreign=None, 
         apart = full if outline(r) else [i for i in mine if i not in full] if full else []
         holes += spans(items[i] for i in apart) + (spans(inner) if full and not outline(r) else [])
         own = [i for i in mine if i not in apart]
+        # What the text after the last full proof of its results is: _after_proof.
+        here = [o for o in items if o["doc"] == r["doc"] and r["body"] <= o["start"] < r["end"] and o["owners"]
+                and set(o["owners"]) <= set(with_restated(r["owners"])) and not outline(o)] if not outline(r) else []
+        if here:
+            ours, titled = with_restated(r["owners"]), [o for o in here if o["via"] != "heading"]
+            last = max(here, key=lambda o: o["end"])
+
+            def whose(name):
+                units = resolve(tt.proof_title("Proof of " + name), r["doc"])[0]
+                return "unknown" if not units else "ours" if set(units) & set(ours) else "other"
+            holes += held(r["doc"], r["start"], r["end"], r["owners"])
+            kept, said = _after_proof(
+                text, _subtract(last["end"], r["end"], holes),
+                [(a, b) for k, a, b in titles if k == r["doc"] and last["end"] <= a < r["end"]],
+                [s[1] for s in spots if s[0] == r["doc"]], whose, (r["doc"], r["start"]) in undecided)
+            after += [(r, kept)] if kept else []
+            out = [s for s in _subtract(last["end"], r["end"], holes + kept) if not _nothing(text[s[0]:s[1]])]
+            holes += [(a, b) for a, b in _subtract(last["end"], r["end"], kept) if not _blank(text[a:b])]
+            left = tuple(o for o in r["owners"] if o not in given)
+            if out and left:                            # every line that is left out is named: nobody may miss one
+                own_words = {u for o in titled for u in with_restated(o["owners"])}
+                why = next((w for w in ("circle", "conflict", "argues") if any(x[2] == w for x in said)), "")
+                said = said or [(out[0][0], text[slice(*out[0])], "")]
+                report("proof_end_unclear", r["doc"], said[0][0], r["title"].text,
+                       "the text after the proof environment is not counted as part of the proof%s. Left out: %s (%s)" % (
+                           {"circle": ": with it, this proof and that of a result it names would rest on one another",
+                            "conflict": ", although the section goes on with the proof, or ends it, after that text",
+                            "argues": ", and does not say whether it is", "": ""}[why],
+                           ", ".join(docs[r["doc"]].lines(*s) for s in out), _excerpt(said, why)),
+                       # a proof with a title of its own does not wait for the answer
+                       candidates=left, credits=left if why in ("circle", "conflict") else tuple(
+                           o for o in left if o not in own_words) if why else ())
         taken = held(r["doc"], r["start"], r["end"], r["owners"])
         if not argues(r, holes + taken + spans(items[i] for i in own) + spans(inner)):
             if not mine and not inner and taken and argues(r, holes):
@@ -491,7 +854,7 @@ def attribute(units, proofs, labels, docs, numbering, anchors=(), foreign=None, 
         absorbed |= set(own)
         body = [(a, b) for a, b in _subtract(r["body"], r["end"], holes + taken) if not _blank(text[a:b])]
         whole = [(r["start"], body[0][1])] + body[1:] if body[0][0] == r["body"] else [(r["start"], r["body"])] + body
-        credit(r["owners"], doc=r["doc"], start=r["start"], end=r["end"], via="heading",
+        credit(r["owners"], doc=r["doc"], start=r["start"], end=whole[-1][1], via="heading",
                sketch=outline(r) or not full and bool(own or inner), ranges=tuple(whole), body=tuple(body), proof=None,
                title=r["title"].text, head=((r["start"], r["body"]),), named=r["title"].labels, uses=r["title"].uses,
                uses_typed=r["title"].uses_typed)
@@ -529,10 +892,13 @@ def attribute(units, proofs, labels, docs, numbering, anchors=(), foreign=None, 
     if void:                                            # read the paper again without these places
         kept = {uid: [p for p in places if all((uid, tuple(p)) != source[rec] for rec in void)]
                 for uid, places in given.items()}
-        again = attribute(units, proofs, labels, docs, numbering, anchors, foreign, kept, unnumbered)
+        again = attribute(units, proofs, labels, docs, numbering, anchors, foreign, kept, unnumbered, undecided)
         again.problems.extend(void.values())
         again.problems.sort(key=lambda x: (x["doc"], x["pos"]))
         return again
+    circles = {(r["doc"], r["start"]) for r, some in after if circle(r, some)}
+    if circles:                                         # and again without the text that closes them
+        return attribute(units, proofs, labels, docs, numbering, anchors, foreign, given, unnumbered, undecided | circles)
     problems.sort(key=lambda x: (x["doc"], x["pos"]))
     blocks.sort(key=lambda b: (b.doc, b.start))
     loose = [Loose(it["i"], "part of a headed proof" if i in absorbed else it["via"], it["cands"])

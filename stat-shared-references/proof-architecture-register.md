@@ -26,24 +26,27 @@ loops do not fix it. It has to be decided at plan time and checked before drafti
 
 ## Table
 
-| ID | Kind | Statement | Sources | Consumers | Disposition | Reason | Lock site | Location |
-|---|---|---|---|---|---|---|---|---|
-| KR-1 | known-result | Bernstein inequality for β-mixing sequences | PROOF_PACKAGE_thm2_20261201.md#O1 | Thm 2 | REPROVE_ATTRIBUTED | | supp:bernstein | Supplement S.2 |
-| SI-1 | shared-intermediate | uniform deviation bound on the good event | PROOF_PACKAGE_thm2_20261201.md#O2, audit/07_repairs/I-03/proof_package.md#O1 | Thm 2, Thm 3 | EXTRACT | | | Supplement Lemma S.4 |
+| ID | Kind | Statement | Sources | Consumers | Disposition | Reason | Lock site | Reference | Location |
+|---|---|---|---|---|---|---|---|---|---|
+| KR-1 | known-result | Bernstein inequality for β-mixing sequences | PROOF_PACKAGE_thm2_20261201.md#O1 | Thm 2 | REPROVE_ATTRIBUTED | | supp:bernstein | paper:merlevede2009#thm1 | Supplement S.2 |
+| SI-1 | shared-intermediate | uniform deviation bound on the good event | PROOF_PACKAGE_thm2_20261201.md#O2, audit/07_repairs/I-03/proof_package.md#O1 | Thm 2, Thm 3 | EXTRACT | | | | Supplement Lemma S.4 |
 
 - **ID**: `KR-<n>` for a known result, `SI-<n>` for a shared intermediate. IDs are minted only here.
-- **Sources**: one or more `<package path relative to this file>#O<k>`. These entries define the
-  row. Each package obligation belongs to at most one row.
+- **Sources**: one or more `<package path relative to this file>#O<k>`, separated by commas or semicolons, which
+  therefore cannot stand in a path. These entries define the row. Each package obligation belongs to at most one row.
 - **Disposition** values are atomic. Free text goes in **Reason**.
+- **Lock site** and **Reference** are the first two cells of the row of `cited_results.lock.md` on which the decision
+  rests, written as they stand there. The site alone does not say which paper was chosen, since another one can stand at
+  the same place. A register written before the Reference column existed gets the column before drafting.
 
 | Kind | Disposition | Meaning | Needs |
 |---|---|---|---|
-| known-result | `IMPORT` | The citation replaces the local re-derivation only. Every verification that its hypotheses hold in the paper's setting, and every step from its conclusion to the consequence used, stays at the use point or by reference | Lock site with purpose `standard_tool` (a whitelisted tool in canonical form, `proof-strategy.md`) or `load_bearing` (full applicability gate) |
-| known-result | `REPROVE_ATTRIBUTED` | Keep the local proof and credit the owner at the first use ("a version of X; proof included for completeness"), so the proof still opens with its first move | Lock site with purpose `attribution` |
+| known-result | `IMPORT` | The citation replaces the local re-derivation only. Every verification that its hypotheses hold in the paper's setting, and every step from its conclusion to the consequence used, stays at the use point or by reference | Lock site and Reference of a row with purpose `standard_tool` (a whitelisted tool in canonical form, `proof-strategy.md`; `source_checked`, with `form: <constants, dimension, dependence>` in the bridge column) or `load_bearing` (full applicability gate; `independently_checked`) |
+| known-result | `REPROVE_ATTRIBUTED` | Keep the local proof and credit the owner at the first use ("a version of X; proof included for completeness"), so the proof still opens with its first move | Lock site and Reference of a row with purpose `attribution` (`source_checked`, with the relation and the obligation, as written under Sources, in the bridge column: `variant; PROOF_PACKAGE_thm2_20261201.md#O1`) |
 | known-result | `NOT_SAME` | On inspection, not the recalled result | Reason |
 | shared-intermediate | `EXTRACT` | Becomes a named lemma that every consumer cites | Location |
 | shared-intermediate | `INLINE` | Stays inside one proof | Reason (e.g. one-line fact, exposition) |
-| either | `PENDING` | Not yet decided | Allowed at `--stage plan` only |
+| either | `PENDING` | Not yet decided, or the source of a known result has no cache entry yet that a lock row could name | Allowed at `--stage plan` only |
 
 ## Result follow-through (the consequence pass)
 
@@ -79,6 +82,11 @@ Which results count as main is never inferred from the TeX; list them explicitly
   recognises.
 - **Shared intermediates.** These are planned in theory-design, or found at reconciliation when two
   packages prove the same step. A row found late lists its Sources; the packages need no rewrite.
+- **Finding the source.** The candidate's name and `source-hint` are recalled, not read. Open the source, compare its
+  statement with the obligation of the package, and only then write its Reference. The script checks that register and
+  lock name the same source, that a credit names an obligation under Sources, and that a form or a relation is given.
+  Whether the source states the result, and whether that form or relation is right, only the reading shows. When the
+  source changes, decide the row again, with a new lock row and a new Reference.
 - **Deciding.** Prefer the shorter paper.
   - Cite (`IMPORT`) when a checked source exists and its hypotheses fit. A standard tool in its
     canonical form is always cited, never re-proved. Citing removes the tool's proof, not the
@@ -107,12 +115,18 @@ any letter case. Pass `--packages-root` if they live elsewhere.
 - a Sources entry that disagrees with the packages;
 - an attribution-candidate owned by a non-`known-result` row;
 - a `reuse-id` that names no shared-intermediate row, or whose row's Sources omit that obligation;
-- with `--lock`, a Lock site missing from the lock file or carrying the wrong purpose.
+- with `--lock`, a Lock site without a row in force in the lock file (a row retired by `replaces:` is history), with
+  the wrong purpose, for another Reference or crediting an obligation that is not among the Sources, and a lock file with
+  a line that cannot be used (`cited-results-lock-protocol.md`, Update Discipline, item 6).
 
 **FAIL at `--stage draft` (INFO at `--stage plan`):**
 - `PENDING` rows;
 - rows without Sources;
 - a missing Location;
+- an `IMPORT` or `REPROVE_ATTRIBUTED` row without its Reference;
+- with `--lock`, a lock row that is not ready for a proof: below the level that the table above gives for its purpose,
+  with a reference that names no result (`paper:<bibkey>#<result_id>`), without the entry of its bridge column that the
+  table asks for, or with something in that column still marked as open (`TBD`);
 - an attribution-candidate that no row resolves;
 - malformed attribution metadata.
 

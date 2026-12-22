@@ -2,9 +2,11 @@
 proofs rest on one another. The layouts are those of accepted papers that the index misread before 2026-12-21."""
 import json
 import os
+import re
 import unittest
 
-from . import common
+from . import common  # puts the scripts folder on the path
+import proof_attribution  # noqa: E402
 
 PRE = ("\\documentclass{article}\n\\usepackage{amsthm}\n\\newtheorem{theorem}{Theorem}\n\\newtheorem{lemma}{Lemma}\n"
        "\\newtheorem{corollary}{Corollary}\n%s\\begin{document}\n")
@@ -43,16 +45,18 @@ class IndexBase(common.WS):
         self.out = self.ok("freeze", "--allow-ambiguous")
         g = json.loads(next((self.ws / "audit").rglob("graph.json")).read_text(encoding="utf-8"))
         name = {n["unit_id"]: n["label"] for n in g["nodes"]}
-        lines = {}
+        self.nodes, lines = g["nodes"], {}
         for n in g["nodes"]:
             for s in n["proof_spans"]:
                 lines.setdefault(s["path"], (self.ws / s["path"]).read_text(encoding="utf-8").split("\n"))
         self.proof = {n["label"]: (n["proof_via"], sorted({s["path"] for s in n["proof_spans"]}), "\n".join(
             "\n".join(lines[s["path"]][s["line_start"] - 1:s["line_end"]]) for s in n["proof_spans"])) for n in g["nodes"]}
         self.rings = [[name[u] for u in c] for c in g["proof_cycles"]]
+        self.uses = {(name[e["from"]], name[e["to"]]) for e in g["edges"] if e["where"] == "proof" and e["uses"]}
         self.selfcites = [(name[c["unit_id"]], c["n"], c["text"]) for c in g["self_citations"]]
         self.unproved = [u["label"] for u in g["unproved"]]
         self.reasons = [a["code"].split(":")[-1] for a in g["ambiguous_proofs"]]
+        self.asked = [dict(a, credits=[name[u] for u in a["credits"]]) for a in g["ambiguous_proofs"]]
         return self.out
 
     def credited(self, label, word, via=None):
@@ -90,6 +94,43 @@ class WhoIsProvedTests(IndexBase):
         self.credited("l", "Apple", "adjacent")
         self.credited("t", "Pear", "heading")
         self.assertNotIn("Apple", self.proof["t"][2])
+
+    def shares(self, proof, after, head="Proof of Theorem~\\ref{t}"):
+        """Theorem t with its section in the supplement; theorem u, which comes later, rests on t."""
+        self.read(res("theorem", "t") + res("theorem", "u"),
+                  "\\section{%s}\n%s\n%s\n" % (head, proof, after) + "\\section{Proof of Theorem~\\ref{u}}\n"
+                  + prf("By Theorem~\\ref{t}.", "Proof of Theorem~\\ref{u}"))
+
+    def test_text_after_the_proof_in_its_section_is_no_proof(self):
+        after = ("The shares have this error, so Theorem~\\ref{u} holds for them.\n\n" + res("lemma", "l", "Small.")
+                 + prf("Plum.") + "With this choice Theorems~\\ref{t} and~\\ref{u} hold.")
+        for title, via in (("Proof of Theorem~\\ref{t}", "title"), (None, "heading")):
+            with self.subTest(title=title):
+                self.setUp()
+                self.shares("\n\\label{s}\n" + prf("Apple.", title), after)
+                self.credited("t", "Apple", via)
+                self.assertNotIn("shares", self.proof["t"][2])
+                self.credited("l", "Plum", "adjacent")
+                self.assertEqual((self.rings, self.selfcites, self.unproved), ([], [], []))
+
+    def test_text_after_the_proofs_of_two_results(self):
+        self.read(res("theorem", "t") + res("theorem", "u") + res("theorem", "v"),
+                  "\\section{Proofs of Theorems~\\ref{t} and~\\ref{u}}\n" + prf("Apple.", "Proof of Theorem~\\ref{t}")
+                  + prf("Pear.", "Proof of Theorem~\\ref{u}") + "The bound also gives Theorem~\\ref{v}.\n"
+                  + prf("By Theorems~\\ref{t} and~\\ref{u}.", "Proof of Theorem~\\ref{v}"))
+        self.credited("t", "Apple", "title")
+        self.credited("u", "Pear", "title")
+        self.assertEqual(self.rings, [])
+
+    def test_the_answer_settles_it(self):
+        self.shares(prf("Apple."), "By Theorem~\\ref{u}, the second bound holds.")
+        first = (self.ws / "supp.tex").read_text(encoding="utf-8").split("\n").index("\\begin{proof}") + 1
+        for last, rings in ((first + 4, [["t", "u"]]), (first + 2, [])):
+            self.ok("freeze", "--new-revision", "--allow-ambiguous", "--proof-at", "t=supp.tex:%d-%d" % (first, last))
+            g = json.loads(max((self.ws / "audit").rglob("graph.json"), key=os.path.getmtime).read_text(encoding="utf-8"))
+            name = {n["unit_id"]: n["label"] for n in g["nodes"]}
+            self.assertEqual([[name[u] for u in c] for c in g["proof_cycles"]], rings)
+            self.assertEqual(g["ambiguous_proofs"], [])
 
     def test_a_title_that_names_nothing_credits_nobody(self):
         self.read(res("theorem", "t") + "Some words.\n" + prf("Apple.", "Proof of Theorem~\\ref{gone}"))
@@ -163,6 +204,252 @@ class WhoIsProvedTests(IndexBase):
         self.read(res("theorem", "t") + prf("Apple.", "Proof sketch"))
         self.assertEqual(self.unproved, ["t"])
         self.assertTrue(self.out["unproved"][0]["sketch_only"])
+
+
+class AfterTheProofTests(IndexBase):
+    """The text after the proof environment under "Proof of Theorem t". @ stands for the number of the case."""
+    P, B = prf("By symmetry, $A$ holds."), "By Theorem~\\ref{u@}, $B$ holds as well.\n"
+    TITLED, CASE = prf("By symmetry.", "Proof of Theorem~\\ref{t@}"), prf("By symmetry.", "Case 1")
+    LEMMA, END = "\\begin{lemma}\nSmall.\n\\end{lemma}\n" + prf("Clear."), "This completes the proof."
+
+    def read_as(self, want, *texts):
+        """All the cases in one paper. want: "proof" (it counts: the proof of Theorem t rests on Theorem u), "ask" (Theorem t
+        waits for an answer), "note" (the text is listed, and nothing waits). Each case is read twice. The second time
+        Theorem u rests on Theorem t: then no wording makes the text count, and what counted before is asked."""
+        pairs = [(n, x, end) for n, x in enumerate(texts) for end in ("", "9")]
+        main = "".join(res("theorem", "t%d%s" % (n, end)) + res("theorem", "u%d%s" % (n, end)) + prf(
+            "By Theorem~\\ref{t%d%s}." % (n, end) if end else "It is clear.") for n, _x, end in pairs)
+        self.read(main + "".join("\\section{Proof of Theorem~\\ref{t@}}\n%s\n".replace("@", "%d%s" % (n, end)) % x.replace(
+            "@", "%d%s" % (n, end)) for n, x, end in pairs))
+        waits = {x for a in self.asked for x in a["credits"]}
+        listed = {n["label"] for a in self.asked for n in self.nodes if n["unit_id"] in a["candidates"]}
+        for n, x, end in pairs:
+            t, u = "t%d%s" % (n, end), "u%d%s" % (n, end)
+            got = (["proof"] if (t, u) in self.uses else []) + (["ask"] if t in waits else ["note"] if t in listed else [])
+            with self.subTest(text=x, circle=bool(end)):
+                self.assertEqual("+".join(got), "ask" if end and "proof" in want else want)
+        self.assertEqual(self.rings, [])
+        self.assertLessEqual(set(self.reasons), {"proof_end_unclear"})
+
+    def test_it_says_that_the_proof_goes_on(self):
+        P, B = self.P, self.B
+        self.read_as("proof", *(P + x for x in (
+            "It remains to show $B$. " + B, "It remains to show $B$.\n\n" + B, "What remains is to bound it. " + B,
+            "It remains to apply Theorem~\\ref{u@}.", "To complete the proof, we need one more fact.\n\n" + B,
+            "We turn to the second case. " + B, "The remaining bound is similar. " + B, "We now prove (ii). " + B,
+            "\\paragraph{Step 2.} " + B, "\\textbf{Part (ii).} " + B, "\\subsection{The converse}\n" + B,
+            "\\subsection{Proof of the second bound}\n" + B, "\\subsection{Step 2: apply Theorem~\\ref{u@}}\nThen $B$ holds.",
+            "This completes the proof of (i).\n\nIt remains to show (ii). " + B)),
+            self.CASE + "The other case is similar. " + B, self.TITLED + "It remains to show $B$. " + B)
+        self.setUp()                                                        # what stands before the heading is no part of it
+        self.read_as("proof+note", P + "The constant is sharp.\n\n\\paragraph{Step 2.} " + B)
+
+    def test_it_goes_on_after_something_else(self):
+        """With what does it go on? "It remains to" counts only where it comes next after the environment."""
+        P, B = self.P, self.B
+        self.read_as("ask", *(P + "The constant is sharp." + x for x in (
+            " It remains to show $B$. " + B, "\n\nIt remains to use Theorem~\\ref{u@}.", "\n\n(ii) " + B, " We turn to the second case. " + B)),
+            P + "\\subsection{Details}\nIt remains to show $B$. " + B, P + B + "\nIt remains to check that it is measurable.",
+            P + self.END + " It remains to show $B$. " + B, P + "Remark. The rate is known.\n\nIt remains to show $B$. " + B)
+
+    def test_the_end_of_the_proof_comes_later(self):
+        P, B, END = self.P, self.B, self.END
+        self.read_as("ask", P + B + "\n" + END, P + B + "\\qed", P + "We turn to $B$. " + B + "\\qed",
+                     P + "Note that Theorem~\\ref{u@} implies $B$. " + END, P + "\\subsection{Additional details}\n" + B + END,
+                     P + B + "\nThe proof of Theorem~\\ref{t@} is now complete.", P + "The proof is complete once we use Theorem~\\ref{u@}.",
+                     P + "This completes the proof of (i).\n\n" + B + "\n" + END, self.TITLED + B + END, P + self.LEMMA + B + END,
+                     self.TITLED + "The remaining term vanishes, which completes the proof.")
+        self.setUp()                                                        # said of the environment
+        self.read_as("", *(P + x for x in (END, "This completes the proof of Theorem~\\ref{t@}.", "\\hfill$\\square$", "\\qed",
+                                           "This proves the theorem.", "The proof of the upper bound is complete.")))
+
+    def test_it_argues_and_does_not_say_what_it_belongs_to(self):
+        P, B, END = self.P, self.B, self.END
+        self.read_as("ask", P + B, P + P + B, P + self.LEMMA + B, "\\subsection{Bias}\n" + P + "\\subsection{Variance}\n" + B,
+                     P + "\\subsection{Additional details}\n" + B, P + "\\subsection{Application of Theorem~\\ref{u@}}\nThen $B$ holds.",
+                     P + "We turn to $B$. " + B, P + "Next we discuss $B$. " + B, P + "Note: " + B, P + "$$ B = A^2 > 0. $$",
+                     P + "We show how Theorem~\\ref{u@} compares with earlier work.", P + "It remains to prove Theorem~\\ref{u@}.",
+                     P + "We have $A$, as desired.\n\n" + B, P + "This completes the proof of the first claim.\n\n" + B,
+                     P + B + "This completes the proof of Theorem~\\ref{u@}.", P + B + "This almost completes the proof.",
+                     P + "Next we introduce Theorem~\\ref{u@}, which gives $B$.", P + "We now prove Theorem~\\ref{u@}, which implies $B$.",
+                     P + "The following lemma and Theorem~\\ref{u@} give $B$.\n" + self.LEMMA,
+                     P + "The following lemma extends Theorem~\\ref{u@}.\n" + self.LEMMA + B, self.CASE + B, self.CASE + "The other case is "
+                     "Theorem~\\ref{u@}.", prf("By symmetry.", "Proof of (i)") + B, P + "(ii) " + B)
+
+    def test_a_heading_argues_like_a_sentence(self):
+        self.read_as("ask", *(self.P + x for x in (
+            "\\subsection{Derivation of $B$ from Theorem~\\ref{u@}}\nThe hypotheses are immediate.",
+            "\\paragraph{Derivation of $B$ from Theorem~\\ref{u@}.}\nThe hypotheses are immediate.",
+            "\\paragraph{The bound for $B$ follows from Theorem~\\ref{u@}.}", "\\paragraph{Reduction to the case $B=A^2$.}\nTry it.",
+            "\\subsection{Why $\\alpha\\le\\beta$}", "\\subsection{A lower bound that matches Theorem~\\ref{u@}}\nLet $S$ be the sum.",
+            "\\subsection{Lower bound matching Theorem~\\ref{u@}}\nLet $S$ be the sum.",
+            "\\subsection{Proving that Theorem~\\ref{u@} is sharp}\nIt remains to construct a prior.")))
+
+    def test_what_names_another_result_is_asked(self):
+        """The two may only be compared. Whatever the words are, the paragraph is left to a person, and so is all that follows
+        it, up to the next heading: it may prove just that."""
+        says, risk = "Theorem~\\ref{u@}", " Under a normal prior the risk is at least $1/n$.\n\n"
+        self.read_as("ask", *(self.P + x.replace("@", says) + risk + self.END for x in (
+            "We next show that the minimax risk agrees exactly with the bound in @.", "It remains to show that the risk coincides with the bound in @.",
+            "We next derive a lower bound to go with the upper bound in @.", "It remains to show that the bound in @ is sharp.",
+            "It remains to show that the lower bound needs the same sample size as @.", "The second bound is that of @.",
+            "We next bound the second term with the help of @.", "We now derive the bound from @.", "The rate in @ is optimal.",
+            "We now verify the assumptions stated in @.", "We now prove @ in the same way.", "To complete the picture, the bound in @ is attained.")))
+        self.setUp()
+        self.read_as("ask", *(self.P + "The rate in Theorem~\\ref{u@} is optimal." + x for x in (
+            risk + "This completes the proof of optimality.", "\n\nIt remains to bound the bias. " + self.END,
+            "\n\n\\paragraph{Step 2.} We prove the matching lower bound.")),
+            self.P + "\\subsection{Sharpness of Theorem~\\ref{u@}}\nIt remains to construct a matching lower bound.")
+
+    def test_no_sentence_that_names_another_result_goes_on_by_itself(self):
+        reader = proof_attribution._Reader(lambda name: "other", [], "")
+        says = {t: reader.speaks(t.replace("@", "\x010\x02"), [["u"]], "par", 0) for t in (
+            "We next prove a lower bound that is in agreement with @.", "It remains to show that the risk is bounded below by the rate in @.",
+            "It remains to establish a lower bound with the rate of @.", "What remains is to match the upper bound of @.",
+            "To complete the comparison with @, take a normal prior.", "The second bound equals that of @.", "(ii) The bound in @ is attained.",
+            "We turn to the second bound, which agrees with @.", "For the reverse inequality, see the discussion of @.",
+            "It remains to verify that the bound in @ is attained.", "By @, the bias is small.", "The other case is @.",
+            "It remains to check whether the constant in @ is the best one.", "Next, the remaining bound follows from @.")}
+        self.assertEqual({t for t in says if says[t] in ("still", "on")}, set())
+        for t in ("It remains to apply @.", "It remains to combine the two displays with @.", "It remains to use the bound in @."):
+            self.assertEqual(reader.speaks(t.replace("@", "\x010\x02"), [["u"]], "par", 0), "still", t)
+
+    def test_the_proof_of_another_result(self):
+        self.read_as("note", *(self.P + "We now prove Theorem~\\ref{u@}" + x for x in (
+            " in the same way.", ".\n\nBy symmetry, $B$ is small. This completes the proof of Theorem~\\ref{u@}.",
+            ".\n\n(i) By symmetry, $B$ is small.\n\n(ii) Hence $A$ is small.")))
+        self.setUp()                                                        # its proof ends, and this one goes on
+        self.read_as("proof+note", self.P + "We now prove Theorem~\\ref{u@}.\n\nBy symmetry, small. This completes the proof of "
+                     "Theorem~\\ref{u@}.\n\nIt remains to show $B$. " + self.B)
+        self.setUp()                                                        # but which one ends here?
+        self.read_as("ask", self.P + "We now prove Theorem~\\ref{u@} in the same way.\n\nBy symmetry, $B$ is small.\n\n" + self.END)
+
+    def test_a_circle_is_asked_about_and_an_answer_brings_it_back(self):
+        """Counted, the text makes the proofs of two theorems rest on one another. That is said, and not called a circle
+        before a person has said that the text is part of the proof."""
+        rest = "It remains to show $B$. By Theorem~\\ref{u}, it holds."
+        for cited in ("\\ref{t}", "\\ref{t} and the remark", "\\ref{v}"):
+            with self.subTest(cited=cited):
+                self.setUp()
+                self.read(res("theorem", "t") + res("theorem", "u") + prf("By Theorem~%s." % cited) + res("theorem", "v") + prf(
+                    "By Theorem~\\ref{t}."), "\\section{Proof of Theorem~\\ref{t}}\n" + self.P + rest + "\n")
+                self.assertEqual((self.rings, [a["credits"] for a in self.asked]), ([], [["t"]]))
+                self.assertIn("with it, this proof and that of a result it names would rest on one another", self.asked[0]["reason"])
+        lines = (self.ws / "supp.tex").read_text(encoding="utf-8").split("\n")
+        first = next(n for n, x in enumerate(lines, 1) if x.startswith("\\section"))
+        self.ok("freeze", "--new-revision", "--proof-at", "t=supp.tex:%d-%d" % (first, lines.index(rest) + 1))
+        g = json.loads(max((self.ws / "audit").rglob("graph.json"), key=os.path.getmtime).read_text(encoding="utf-8"))
+        self.assertEqual((len(g["proof_cycles"]), g["ambiguous_proofs"]), (1, []))
+
+    def test_a_circle_through_a_range_or_a_number_typed_by_hand(self):
+        three = "".join(res("lemma", x) for x in "abc")
+        for text, more in (("It remains to show $B$. Use \\crefrange{a}{c}.", {}), ("It remains to show $B$. Use Lemmas~\\ref{a}--\\ref{c}.", {}),
+                           ("It remains to show $B$. Use Lemma~2.", dict(main_aux=[("t", "1"), ("a", "1"), ("b", "2"), ("c", "3")]))):
+            with self.subTest(text=text):
+                self.setUp()
+                self.read(res("theorem", "t") + three + "".join("\\begin{proof}[Proof of Lemma~\\ref{%s}]\n%s\n\\end{proof}\n" % x for x in (
+                    ("a", "Clear."), ("b", "By Theorem~\\ref{t}."), ("c", "Clear."))) + "\\section{Proof of Theorem~\\ref{t}}\n" + self.P + text
+                    + "\n", **more)
+                self.assertEqual((self.rings, [a["credits"] for a in self.asked]), ([], [["t"]]))
+
+    def test_a_circle_in_the_proof_itself_stays_one(self):
+        """In the environments, or in running text without one."""
+        for proof in (prf("By Theorem~\\ref{u}."), "By Theorem~\\ref{u}, it holds.\n", self.P.replace("symmetry", "Theorem~\\ref{u}") + self.END):
+            with self.subTest(proof=proof):
+                self.setUp()
+                self.read(res("theorem", "t") + res("theorem", "u") + prf("By Theorem~\\ref{t}."), "\\section{Proof of Theorem~\\ref{t}}\n" + proof)
+                self.assertEqual((self.rings, self.asked), ([["t", "u"]], []))
+
+    def test_a_length_is_not_the_text_after_it(self):
+        P, B = self.P, self.B
+        self.read_as("ask", *(P + x + " " + B for x in ("\\vskip 3pt", "\\vskip3pt plus 1fil", "\\vskip-.5\\baselineskip", "\\vskip\\bigskipamount",
+                                                         "\\hskip 1em minus 2 true pt")), P + "\\vskip 3pt Hence $B=A^2$.")
+        self.setUp()
+        self.read_as("proof", P + "\\vskip 3pt It remains to show $B$. " + B)
+        self.setUp()
+        self.read_as("", P + "\\vskip 3pt plus 1pt minus .5\\baselineskip", P + "\\vskip\\baselineskip \\hskip-1em\\relax")
+        self.setUp()                                                        # not a length that TeX has: listed, not dropped
+        self.read_as("note", P + "\\vskip\\mygap")
+
+    def left_out(self, after):
+        """The lines of the supplement that the note on Theorem t names, its text, and the results that wait."""
+        self.read(res("theorem", "t") + res("theorem", "u") + prf("By Theorem~\\ref{t}."), "\\section{Proof of Theorem~\\ref{t}}\n"
+                  + after + "\n")
+        note, = [a for a in self.asked if a["code"].endswith("proof_end_unclear")]
+        text = (self.ws / "supp.tex").read_text(encoding="utf-8").split("\n")
+        named = [text[int(a) - 1:int(b or a)] for a, b in re.findall(r"supp\.tex:(\d+)(?:-(\d+))?", note["reason"])]
+        return ["\n".join(x).strip() for x in named], note["reason"], note["credits"]
+
+    def test_every_line_that_is_left_out_is_named(self):
+        four = ("Let $S$ denote the sum.\nBy independence its variance is one.\nSince the terms are bounded, the condition holds.\n"
+                "Theorem~\\ref{u} now gives $B$.")
+        self.assertEqual(self.left_out(prf("By symmetry, $A$ holds.", "Proof of Theorem~\\ref{t}") + four)[::2], ([four], []))
+
+    def test_every_line_of_a_lower_rank_is_named_too(self):
+        rest = ("\\subsection{Remarks on Theorem~\\ref{t}}\nThe rate is known.\n\\subsection{Scope}\n"
+                "\\begin{equation}\\alpha\\le\\beta\\end{equation}")
+        named, reason, waits = self.left_out(self.P + "The constant is sharp.\n\n" + self.LEMMA + rest)
+        self.assertEqual((named, waits), (["The constant is sharp.", rest], ["t"]))
+        self.assertIn("('The constant is sharp.'; 'Remarks on Theorem (ref)'; ... '\\begin{equation}\\alpha", reason)  # why it waits
+
+    def test_the_excerpt_begins_where_the_text_begins(self):
+        _named, reason, _waits = self.left_out(self.P + "We condition on the design.\nThe summands are then independent.\n"
+                                               "Hence $B=A^2$.\nTheorem~\\ref{u} gives the rate.")
+        self.assertIn("('We condition on the design.'; 'The summands are then independent.'; 'Hence B=A^2.' ...)", reason)
+
+    def test_what_is_recorded_for_another_result_is_not_left_out(self):
+        rest = "Theorem~\\ref{u} gives the rate."
+        self.left_out(self.P + "\nBy symmetry $C$ holds.\n\n" + rest)
+        text = (self.ws / "supp.tex").read_text(encoding="utf-8").split("\n")
+        self.ok("freeze", "--new-revision", "--allow-ambiguous", "--proof-at",
+                "u=supp.tex:%d-%d" % ((text.index("By symmetry $C$ holds.") + 1,) * 2))
+        g = json.loads(max((self.ws / "audit").rglob("graph.json"), key=os.path.getmtime).read_text(encoding="utf-8"))
+        self.assertEqual([re.findall(r"supp\.tex:[\d-]+", a["reason"]) for a in g["ambiguous_proofs"]],
+                         [["supp.tex:%d" % (text.index(rest) + 1)]])
+
+    def test_it_turns_elsewhere_and_yet_the_proof_goes_on(self):
+        P, B, END = self.P, self.B, self.END
+        self.read_as("ask", P + "Next we discuss the scope of Theorem~\\ref{u@}. " + END, P + "\\subsection{Remarks}\n" + B + END,
+                     P + "Next we introduce Theorem~\\ref{u@}.\n\nIt remains to apply it.", P + END + "\n\n" + B + "\n" + END,
+                     self.TITLED + "Next we introduce Theorem~\\ref{u@}. " + END, P + "Next we discuss Theorem~\\ref{u@}.\n\n" + B)
+
+    def test_it_is_something_else(self):
+        P, B, END = self.P, self.B, self.END
+        self.read_as("note", *(P + x for x in (
+            "Next we discuss the scope of Theorem~\\ref{u@}.",
+            "We conclude this section with a comment on Theorem~\\ref{u@}.", "Remark. " + B, "\\subsection{Remarks}\n" + B,
+            "\\subsection{Remarks}\n(i) " + B, "\\subsection{Remarks}\n(i) " + B + "\n(ii) So is the constant.", "Remark. " + B + "\n\n"
+            "Remark. (i) The rate is known.", "It remains an open question whether Theorem~\\ref{u@} is sharp.", END + " " + B,
+            "The following lemma is a consequence of Theorem~\\ref{u@}.\n" + self.LEMMA, "The constant may not be sharp.")),
+            "We use symmetry.\n" + P + "Next we discuss Theorem~\\ref{u@}.",
+            P + "Step 2. We obtain $B$ directly. Next we discuss Theorem~\\ref{u@}.", self.TITLED + B)
+
+    def test_the_title_of_the_environment_does_not_prolong_the_proof(self):
+        """"Proof of the claim" may prove a step of a proof in running text or the result itself, and a title does not say
+        which. The text after it is asked about in both cases; it counts when it says that the proof goes on."""
+        split, compare = "We split the sum by the size of its terms.\n", "The risk agrees with the upper bound in Theorem~\\ref{u@}."
+        titles = ("Proof of the claim", "Proof of (12)", "Proof of $a=b$", "Proof of the risk identity", "Proof using the variance identity")
+        self.read_as("ask", *(split + prf("By symmetry, $A$ holds.", x) + "The small ones are those of Theorem~\\ref{u@}." for x in titles),
+                     *("We give a direct proof for completeness.\n" + prf("By symmetry, $A$ holds.", x) + compare for x in titles),
+                     split + prf("By symmetry, $A$ holds.", titles[0]) + "\\subsection{The small ones}\n" + self.B,
+                     split + self.P + "We used a claim.\n" + prf("Clear.", "Proof of the claim") + self.B)
+        self.setUp()
+        self.read_as("ask", *(words + "\n" + self.P + compare for words in (
+            "We give a direct proof for completeness.", "Write $\\bar X$ for the sample mean.", "Recall that the variance is one.", split)),
+            split + self.CASE + self.B)
+        self.setUp()
+        self.read_as("proof", *(split + prf("By symmetry, $A$ holds.", x) + more + self.B for x in titles[:2] for more in (
+            "It remains to bound the small ones. ", "\\subsection{Step 2}\n")))
+
+    def test_a_formula_in_what_goes_on_with_the_proof_is_part_of_it(self):
+        for formula, was, now in (("$B=A^2>0$.", b"A^2", b"A^3"), ("\\begin{equation}\\alpha \\le \\beta.\\end{equation}", b"\\le ", b"\\ge "),
+                                  ("\\[\\Theta \\subseteq \\Omega.\\]", b"subseteq", b"supseteq")):
+            with self.subTest(formula=formula):
+                self.setUp()
+                self.read(res("theorem", "t") + "\\section{Proof of Theorem~\\ref{t}}\n" + self.P + "It remains to show that " + formula + "\n")
+                self.assertEqual((self.unproved, self.reasons), ([], []))
+                self.paper.write_bytes(self.paper.read_bytes().replace(was, now))
+                self.assertEqual(self.ok("freeze", "--new-revision")["stale"], ["U-0001"])
 
 
 class WhatCountsAsAProofTests(IndexBase):

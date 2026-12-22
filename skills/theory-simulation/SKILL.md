@@ -26,13 +26,8 @@ model: opus
 > Designing rate-verifying experiments and reconciling theory with empirical results
 > requires deep reasoning. If your session is not on Opus, run `/model opus`.
 
-Bridges theoretical results and simulation experiments, two-way:
-
-```
-Theory ←————— stress tests, rate checks ——————→ Simulation
-       ←————— sharper bounds, weakened —————→
-              assumptions discovered from sim
-```
+Bridges theoretical results and simulation experiments, two-way: the simulation checks rates and
+stresses assumptions, and what it finds suggests sharper bounds and weaker assumptions.
 
 Built to **top statistics journal standards**: clearly stated DGPs, multiple sample
 sizes, Monte Carlo replications, a rate check that fits the kind of claim, stress tests
@@ -45,14 +40,9 @@ figures conforming to AoS / JASA / Biometrika / JRSS-B style.
 
 ## Pipeline Position
 
-```
-/proofcheck → /proof-repair → /theory-sharpen → /theory-simulation → /proof-writer
-   Correct?     Fix issues       Strengthen theory      Verify + stress         Write proofs
-                                                        (this skill)
-```
-
-This skill can also run standalone if user has theorems and wants Monte Carlo
-verification without a full pipeline.
+`/proofcheck` (correct?) → `/proof-repair` (fix) → `/theory-sharpen` (strengthen) →
+**`/theory-simulation`** (verify and stress) → `/proof-writer` (write proofs). The skill
+also runs standalone on a paper with theorems.
 
 ---
 
@@ -66,22 +56,16 @@ A theoretical result is taken seriously by reviewers when simulation:
 3. **Quantifies** the finite-sample regime where asymptotics kick in
 4. **Reveals** improvements (sharper rates, weaker assumptions) for theory iteration
 
-A simulation is taken seriously by reviewers when it has:
-- **Reproducible DGPs** with hierarchical RNG streams (not just a single seed)
-- **Multiple cells along the asymptotic path** the theorem uses: cells over which the rate
-  $r_n$ falls, or cells at a fixed ratio when the theorem is about a proportional limit
-- **MCSE-driven replication count** for each metric (NOT a fixed B threshold)
-- **Honest stress tests**, including least-favorable DGPs matched to the theorem
-- **Inference diagnostics beyond rate**: size, local power, interval length,
-  EmpSE vs ModSE calibration
-- **Publication-grade figures** with MC uncertainty shown
-- **Paired-replicate baseline comparison** (all methods on the same synthetic data)
-- **Failure handling**: nonconvergence, singular Hessian, optimizer stalls all
-  logged and reported per cell
+A simulation is taken seriously by reviewers when it has **reproducible DGPs** (hierarchical
+RNG streams, not a single seed), **several cells along the asymptotic path** of the theorem
+(cells over which the rate $r_n$ falls, or a fixed ratio for a proportional limit), a
+**replication count set by the MCSE** of each metric, **honest stress tests** with
+least-favorable DGPs matched to the theorem, **inference diagnostics beyond the rate**,
+**figures that show Monte Carlo uncertainty**, **methods compared on the same replicates**,
+and **failures logged and reported** per cell. The steps below say how.
 
-References for stat-journal simulation standards: Morris, White & Crowther
-(2019, *Stat in Medicine*); Koehler, Brown & Haneuse (2009, *Am. Stat.*); JASA
-Reproducibility Editorial (2024).
+Standards: Morris, White & Crowther (2019, *Stat in Medicine*); Koehler, Brown & Haneuse (2009, *Am.
+Stat.*); JASA Reproducibility Editorial (2024).
 
 ---
 
@@ -132,28 +116,30 @@ Reason codes for `PARTIAL` / `CONTRADICTED` (multiple allowed, e.g.
 
 **Match level** (bound, rate, and interval-formula claims only). A bound claim carries a
 **required level** set by what the theorem states, and a **reached level** set by the
-evidence. Neither is a ledger state; both are columns on the claim's row.
+evidence. Neither is a ledger state; both are columns on the claim's row. A limit alone, such as asymptotic
+coverage or normality, has no level (`n/a`): the tolerance fixed in advance decides (Step A2.5).
 
 | Theorem states | Required level |
 |---|---|
 | $O_P(\cdot)$ or $\Theta(\cdot)$ rate with implicit constants | `T` (trend) |
 | a single explicit inequality $L\le C\,r_n$ with an explicit constant | `E` (envelope: the inequality holds, with tightness reported) |
-| an explicit multi-term bound $L\le T_1+\dots+T_K$ (or a max), or an explicit interval / variance formula | `TL` (term-level) |
+| an explicit multi-term bound $L\le T_1+\dots+T_K$ (or a max), an exact identity, or an explicit interval / variance formula | `TL` (term-level) |
 
 Reached below required is `PARTIAL[term]` (terms not isolated or matched) or
-`PARTIAL[constant]` (explicit constant never checked). Priority changes the severity of the
-gap, never the state: no `YES[*]` is reachable while the required level is unmet. A
+`PARTIAL[constant]` (explicit constant never checked); where even the trend is not shown, the codes
+of the experiment say why (`metric`, `path`, `grid`, `precision`). Priority changes the severity of
+the gap, never the state: no `YES[*]` is reachable while the required level is unmet. A
 violated explicit inequality is `CONTRADICTED[constant]` or `CONTRADICTED[term]` only when
-a violation is *shown* (lower confidence limit above the bound) and after the CONTRADICTED
-protocol; failing to certify the inequality at low precision is `PARTIAL[precision]`.
+a violation is *shown* (without a tolerance, Step A2.5) and after the CONTRADICTED protocol; failing to certify the inequality at low precision is `PARTIAL[precision]`.
 Protocol and diagnostics: `../stat-shared-references/term-level-bound-verification.md`.
 
-Bound claims add these fields to the ledger row (`n/a` when the claim is $O_P$ only):
+Every bound claim adds these fields to its ledger row. A rate with implicit constants has both levels too
+(required: `T`); only the terms and explicit constants that its theorem does not state are `n/a`:
 `required_level | reached_level | terms (matched / upper-bound only / constant only estimated / not isolated / not matched) | constants (explicit checked at k cells / not checked; implicit estimated C_k ± CI)`.
 
-**Severity.** `PRIMARY` + (`NO` or `CONTRADICTED[*]`) is CRITICAL. `SECONDARY` +
-`PARTIAL[reporting]` is MINOR. Everything else falls between; judge by how much the
-paper's central story leans on the claim.
+**Severity.** `PRIMARY` + (`NO` or `CONTRADICTED[*]`) is CRITICAL. `SECONDARY` + `PARTIAL[reporting]`,
+and any gap of a `PERIPHERAL` claim short of `CONTRADICTED[*]`, is MINOR. Everything else is MAJOR,
+ordered by how much the paper's central story leans on the claim.
 
 **Terminal rule.** A ledger with any `PRIMARY` claim left at `NO`, `CONTRADICTED[*]`, or
 `PLANNED` is not a finished simulation study, whichever mode produced it.
@@ -162,10 +148,9 @@ paper's central story leans on the claim.
 
 ## Adequacy Dimensions (both modes)
 
-A simulation is adequate when it holds on every dimension that applies: four always (truth source, selection discipline, tuning protocol, computational adequacy), reuse legitimacy when existing runs are reused, and bound fidelity when the claim is a bound. AUDIT scores existing
-experiments against them; DESIGN builds experiments to satisfy them. One contract, two
-questions — this is what stops the skill from auditing other people's simulations more
-rigorously than it designs its own.
+A simulation is adequate when it holds on every dimension that applies: the first four always, reuse
+legitimacy when existing runs are reused, and bound fidelity when the claim is a bound. AUDIT scores existing
+experiments against them; DESIGN builds experiments to satisfy them. The contract is the same for both.
 
 | Dimension | Pass condition | Failure maps to |
 |---|---|---|
@@ -173,18 +158,15 @@ rigorously than it designs its own.
 | **Selection discipline** | every cell, method, regime, and DGP that was run is reported, or its omission is explained | `reporting` |
 | **Tuning protocol** | tuning is described and reproducible, and any claimed advantage holds under data-driven tuning, not only oracle tuning | `comparator` |
 | **Computational adequacy** | any practicality claim is backed by runtime, memory, failure rate, and scaling against the baseline | `reporting` |
-| **Reuse legitimacy** | reusing an existing run requires replicate-level outputs, recorded RNG streams, paired sharing, logged failures, the correct truth, and one tuning rule within a cell | rerun required |
+| **Reuse legitimacy** | reusing or extending an existing run requires its source code, recorded RNG streams, replicate-level outputs, paired sharing, logged failures, the correct truth, and one tuning rule within a cell. Without the code or the RNG records, the baseline is rerun under STRICT reproducibility (Step 2) before anything is added to it | rerun required |
 | **Bound fidelity** (conditional) | applies only to bound, rate and interval-formula claims: the evidence reaches the *required* match level (`T` for implicit constants, `E` for a single explicit inequality, `TL` for an explicit multi-term bound or formula), every term was exercised and isolated, and every explicit constant was checked | `term`, `constant` |
 
-**DESIGN**: a planned experiment that has not stated its position on the four design dimensions and on bound fidelity (a required level, or "n/a: implicit-constant rate") is not
-finished being designed. Design against the reason codes, not merely toward "an
-experiment exists".
+**DESIGN**: a planned experiment is finished when it states its position on the four design dimensions and, for a
+bound claim, its required level (`T` for implicit constants) and how the run can reach it. Design against the reason
+codes, not merely toward "an experiment exists".
 
 **AUDIT**: a claim cannot reach `YES[*]` while any applicable dimension fails. The
 failing dimension supplies the reason code.
-
-Reuse legitimacy applies only when existing runs are being reused; the other four regular dimensions
-apply in both modes.
 
 ---
 
@@ -196,6 +178,8 @@ Parse `$ARGUMENTS`:
 - A `.tex` file → read paper, extract theoretical statements
 - A paper directory → read paper.tex + any existing simulation code
 - A directory with `theorems/` or `claims/` → read those
+
+`papers/<paper-name>/` below is the paper's own folder; for a paper kept elsewhere, the folder of its main file.
 
 ### 0B: Extract simulation-relevant items from theory
 
@@ -225,171 +209,51 @@ The skill operates in two modes depending on what already exists in the paper:
 
 | Mode | Trigger | What this skill does |
 |------|---------|---------------------|
-| **DESIGN** | Paper has theorems but no simulation section, OR user explicitly requests new sims | Steps 1-7 below: design plan → code → run → figures → reconcile |
-| **AUDIT** | Paper has BOTH theorems AND an existing simulation section | Step A0-A4 below: parse existing sims → assess adequacy → identify gaps → propose targeted improvements |
+| **DESIGN** | Paper has theorems but no simulation section, OR user explicitly requests new sims | Steps 1 to 6 below: design plan → code → run → figures → reconcile → section of the paper |
+| **AUDIT** | Paper has BOTH theorems AND an existing simulation section | Steps A0 to A5 below: parse existing sims → assess adequacy → identify gaps → propose targeted improvements |
 | **HYBRID** | Existing sims partially cover theory; user wants gap-filling | Run AUDIT first to identify gaps; then DESIGN mode for only the missing experiments |
 
-**Auto-detection rules**:
-- Search the paper for sections matching: "Simulation", "Numerical Experiments",
-  "Monte Carlo", "Empirical Studies", "Numerical Studies", "Numerical Illustration"
-- Search for figures with captions mentioning "simulation", "Monte Carlo", "replications", "MSE", "coverage"
-- Search for tables containing simulation results (typical header keywords: bias, SE, MSE, coverage, B=, n=)
-- If any of the above found → likely AUDIT or HYBRID mode
+**Detection**: look for a section on simulations, Monte Carlo, or numerical or empirical studies, and for
+figures and tables that report bias, SE, MSE, coverage or replications. If there is one, the mode is AUDIT
+or HYBRID.
 
-**Ask the user to confirm mode** before proceeding. Default to AUDIT when simulation
-content is detected.
+**Ask the user to confirm the mode** before proceeding; the default is AUDIT when there is such a section.
 
 ---
 
 ## AUDIT MODE — Assess existing simulation results
 
 When the paper already has simulation experiments, evaluate them BEFORE designing
-new ones. This is the standard situation during paper revision or peer review.
+new ones. This is the standard situation during paper revision or peer review. The
+steps, standards and rules are here; the tables to fill, with sample rows, are in
+`references/audit-mode.md`. Files go to `papers/<paper-name>/simulation_audit/`.
 
-### Step A0: Parse the existing simulation section
+| Step | Work | File |
+|---|---|---|
+| **A0** Inventory | every experiment with its section: DGP and parameters, sample sizes, whatever else varies, methods, metrics, B, figures and tables, and what the paper concludes from them | `EXISTING_SIMS.md` |
+| **A1** Map to claims | rank every claim first (PRIMARY / SECONDARY / PERIPHERAL), then fill one ledger row per claim. Coverage and strength are scored apart: an experiment can exist and still fail to identify the claim | `COVERAGE_MATRIX.md` |
+| **A2** Score each experiment | against the standards below, then on every applicable adequacy dimension | `ADEQUACY_AUDIT.md` |
+| **A2.5** Triage | required for every claim tagged `CONTRADICTED` | `CONTRADICTED_<claim_id>.md` |
+| **A3** Gaps | claims without evidence; experiments with adequacy problems; reporting and discipline; selection risks; tuning gaps; computational gaps | `GAP_ANALYSIS.md` |
+| **A4** Plan | the least work that closes the gaps, not a redesign | `IMPROVEMENT_PLAN.md` |
+| **A5** Cross-audit | by Codex; the file is the discussion log, with every finding and its answer. If Codex cannot be reached, it says `NOT_RUN` and why | `codex_audit.md` |
 
-Extract systematically:
+### Step A2: Score every experiment
 
-| Item | What to record |
-|------|---------------|
-| **Experiments** | Each Experiment / Setting / Scenario name + section reference |
-| **DGPs** | Data generating processes used (with stated parameters) |
-| **Sample sizes** | n values; if multiple, the full grid |
-| **Other parameters** | d, sparsity s, signal strength, smoothness — anything varied |
-| **Methods** | Proposed method + all comparator baselines |
-| **Metrics reported** | Bias, SE, RMSE, MSE, coverage, length, runtime, etc. |
-| **B (replications)** | Stated number of Monte Carlo replications per cell |
-| **Figures/tables** | What is shown and the caption claims |
-| **Stated conclusions** | What the paper claims the simulations demonstrate |
+**Standards.** The asymptotic path is declared, and the grid can tell the claimed rate
+from its rivals. The loss is the one the theorem bounds. A rate claim has at least six
+cells along the path. MCSE is reported, methods share replicates, failure rates are
+reported, and the comparator is adequate. For a claim with explicit terms or constants
+the match level reached is the one required (T / E / TL): each term is isolated and
+exercised, every explicit constant is checked, and per-cell values and MCSE are given,
+so that the terms can be recomputed. For tables printed as `p (SE)`, `stat_consistency.py`
+has a check of the standard errors (`references/audit-mode.md`, A2).
 
-Build `papers/<paper-name>/simulation_audit/EXISTING_SIMS.md` with the parsed
-inventory.
-
-### Step A1: Map existing sims → theoretical claims (TWO-AXIS Coverage Matrix)
-
-Build a matrix on TWO axes (split per Codex review). A claim can be "covered" by
-an experiment that doesn't actually identify it — coverage ≠ credibility.
-
-**Step A1.0: Claim priority ranking** (do this before matrix)
-
-Rank every theoretical claim:
-- **PRIMARY**: central result the paper is built on (main rate, asymptotic distribution, identification)
-- **SECONDARY**: supporting result (consistency, conditions, auxiliary lemma)
-- **PERIPHERAL**: decorative corollary not needed for the main story
-
-Audit severity scales with priority: a gap on a PRIMARY claim is critical; the
-same gap on a PERIPHERAL one is minor.
-
-**Step A1.1: Populate the Claim Evidence Ledger**
-
-Fill one ledger row per theoretical claim, using the typed states and reason codes
-defined in the Claim Evidence Ledger section above. Coverage and evidentiary strength
-are scored on separate axes: an experiment can exist and still fail to identify the
-claim, which is why `PARTIAL[...]` carries reason codes rather than a bare verdict.
-
-A filled example ledger and a worked per-experiment audit:
-`../stat-shared-references/examples/simulation-audit-example.md`.
-
-### Step A2: Audit each existing experiment against top-journal standards
-
-For each existing experiment, score against the standards from Steps 1-4:
-
-```markdown
-## Audit: Experiment {k} ({section ref}, "{name}")
-
-### What the experiment does
-[DGP with parameters; sample sizes; methods; metric; B; what is reported]
-
-### Audit against standards
-| Criterion | Status | Issue |
-[asymptotic path declared; the grid can tell the claimed rate from its rivals; loss object
-matches the theorem; >=6 cells along the path;
-MCSE reported; paired replicates; failure rates reported; comparator adequate;
-match level reached vs required (T / E / TL) for any claim with explicit terms or
-constants: is each term isolated and exercised, was every explicit constant checked,
-are per-cell values and MCSE reported so the terms can be recomputed]
-
-### Ledger effect
-Claim {id}: {typed state with reason codes}
-```
-
-For tables printed as `p (SE)`, the `mcse_blocks` check in
-`../stat-shared-references/scripts/stat_consistency.py` is available, and it is
-model-conditional: confirm from the caption or code that the block is one experiment with one
-replication count and a Wald binomial SE, and declare that in the spec. Only then does it flag
-printed pairs incompatible with the shared R window (reason code `reporting`). Undeclared or
-mixed blocks report the compatible R window and flag nothing. Before calling two differing
-numbers inconsistent, rule out that they belong to different experiments.
-
-A filled example: `../stat-shared-references/examples/simulation-audit-example.md`.
-
-### Step A2.5: CONTRADICTED protocol (REQUIRED when a claim is tagged CONTRADICTED)
-
-When existing simulation conflicts with theoretical prediction, do NOT just flag
-"investigate". Run this 7-step structured triage in order:
-
-```
-Step 1. Replication check
-  - Rerun the exact cell with the saved seed (if available)
-  - Verify the reported numbers reproduce
-  - If they don't → reporting / archival error; correct and proceed
-
-Step 2. Metric check
-  - Verify the plotted/measured quantity matches the theorem's target
-  - Theorem on ‖θ̂ − θ*‖? Paper measures MSE? Compute the correct quantity
-  - If contradiction disappears → MISTAKEN COMPARISON, not theorem failure
-
-Step 3. DGP check
-  - Verify the DGP actually satisfies the theorem's assumptions
-  - Verify the asymptotic path was implemented correctly
-  - If contradiction disappears under correct DGP → ASSUMPTION VIOLATED IN SIM, not theorem failure
-
-Step 4. Computation check
-  - Inspect convergence failures, optimizer tolerances, numerical issues
-  - Inspect tuning behavior (oracle vs data-driven)
-  - Look for silent failures dropped from aggregation
-  - If contradiction disappears under correct computation → IMPLEMENTATION BUG, not theorem failure
-
-Step 5. MC precision check
-  - Compute the MCSE of the contradicting quantity and the 95% interval for
-    (empirical − theoretical); for an inequality, the one-sided limits
-  - Compare the whole interval with the tolerance fixed in advance. Whether it covers 0 decides nothing:
-    inside the tolerance → agreement on this grid, no contradiction
-    entirely outside → the difference is material and not Monte Carlo noise; go on to Step 6
-    overlapping its edge → INCONCLUSIVE at this B: neither a contradiction nor agreement
-
-Step 6. Localization
-  - Does the contradiction occur in ALL cells, or only specific regimes?
-  - Small n only, and shrinking as n grows? → finite-sample effect
-  - All n, without shrinking? → candidate for a genuine contradiction
-  - Off-assumption only? → robustness limit, not theorem failure
-
-Step 7. Escalation routing
-  - Implementation / reporting issue (Steps 1, 2, 3, 4) → fix and rerun
-  - Inconclusive (Step 5) → PARTIAL[precision]; fix a larger B from the MCSE the decision needs and run
-    it once, or use a sequential rule with valid error control. Adding runs until the interval gives the
-    wanted answer invalidates the interval
-  - Pre-asymptotic only (Step 6) → reframe as finite-sample regime; consult /proof-repair for FS theorem
-  - Off-assumption only (Step 6) → reclassify as robustness failure, NOT theorem failure
-  - Survives all 6 checks → GENUINE CONTRADICTION:
-      → trigger /proofcheck for proof audit
-      → trigger /theory-sharpen for theory revisit
-      → flag to user as a major issue requiring author response
-```
-
-Record the triage in `simulation_audit/CONTRADICTED_<claim_id>.md` for each
-CONTRADICTED claim. Without this discipline, "contradicted" becomes a dramatic
-label with no rigor behind it.
-
-### Step A2.6: Score every experiment against the adequacy dimensions
-
-For each existing experiment, take a position on every applicable dimension (the four general ones, reuse legitimacy where runs are reused, bound fidelity for bound claims) from the
-Adequacy Dimensions section above. A dimension failure maps to its reason code and
-caps the claim at `PARTIAL[...]`; a claim reaches `YES[*]` only when every applicable
-dimension passes.
-
-Three failures get their own flag in the gap analysis because they routinely sink a
-submission on their own:
+**Adequacy dimensions.** Take a position on the four general ones, on reuse legitimacy
+where runs are reused, and on bound fidelity for bound claims. A dimension failure maps
+to its reason code and caps the claim at `PARTIAL[...]`; a claim reaches `YES[*]` only
+when every applicable dimension passes. Three failures get their own flag in the gap
+analysis because they routinely sink a submission on their own:
 
 - `SELECTION_RISK` — evidence of selective reporting (omitted cells, methods, regimes,
   DGPs, or failures; a single illustrative seed).
@@ -401,114 +265,41 @@ submission on their own:
 Signal-by-signal forensic tables (what to look for, and what each finding implies):
 `../stat-shared-references/simulation-adequacy-audit.md`.
 
-### Step A3: Gap analysis — what's missing
+### Step A2.5: CONTRADICTED protocol (required when a claim is tagged CONTRADICTED)
 
-Compile gaps in three categories:
+When a simulation conflicts with the theoretical prediction, work through these checks in
+order; how to carry out each one is in `references/audit-mode.md`. A conflict that
+disappears at a step has the cause named there and is no failure of the theorem.
 
-**A3.1: Claims with NO experimental evidence** (most serious)
-```markdown
-| Claim | Why it matters | Required new experiment |
-|-------|---------------|-----------------------|
-| Theorem 3 rate n^{-2/(2+d)} | Main rate result | Design rate-verification along (n,d) grid; ≥6 cells |
-| Cor 1 uniformity over Θ | Strengthens Thm 2 from pointwise to uniform | Sup-error experiment over a θ-grid |
-| Computational scalability claim | Stated in abstract | Runtime/memory vs n |
-```
+| Step | Check | If it is the cause |
+|---|---|---|
+| 1 Replication | rerun the cell with its saved seed: do the reported numbers reproduce? | reporting or archival error: correct it |
+| 2 Metric | is the measured quantity the one the theorem bounds? | mistaken comparison: compute the right quantity |
+| 3 DGP | does the DGP satisfy the assumptions, and does the grid follow the asymptotic path? | assumption violated in the simulation: rerun under a correct DGP |
+| 4 Computation | nonconvergence, tolerances, tuning, failures dropped from the averages | implementation bug: fix and rerun |
+| 5 Precision, for a rate, a limit or an approximation | the 95% interval for (empirical − theoretical) against the tolerance fixed in advance | inside: no contradiction on this grid. Across its edge: `PARTIAL[precision]`. Entirely outside: go on |
+| 5 Precision, for an explicit inequality | write it as $D\le 0$: a bound from above gives $D$ = quantity − bound, a guarantee from below such as coverage ≥ 0.95 gives $D$ = 0.95 − coverage. Compare the simultaneous one-sided limits of $D$ with 0: such a claim has no tolerance | upper limit of $D$ at or below 0: no contradiction at this cell. 0 between the limits: `PARTIAL[precision]`. Lower limit above 0, also in new runs of these cells (`../stat-shared-references/term-level-bound-verification.md`, Section 1): a violation is shown, however small. Go on |
+| 6 Localization | all cells or some; small $n$ only, and shrinking as $n$ grows; off the assumptions only | off the assumptions: a robustness limit. Shrinking: a finite-sample regime of an asymptotic claim, `/proof-repair` for a finite-sample theorem. An explicit inequality claims every admissible $n$, so one admissible cell with a shown violation goes on, also when it shrinks |
+| 7 What survives | for an explicit finite-sample inequality, a shown violation: the claim fails for this design and $n$. For an asymptotic claim, a discrepancy that this grid does not resolve: only an analytic argument shows that the claim is false | either way `/proofcheck` on the proof, `/theory-sharpen` on the claim, and tell the user: it needs the author's response |
 
-**A3.2: Experiments with adequacy problems** (medium serious)
-```markdown
-| Existing experiment | Flaw | Fix |
-|---------------------|------|-----|
-| Exp 1 MSE vs n | 3 cells, no CI for the trend | Extend to 6-8 n values; report the growth of the normalized loss + 95% CI |
-| Exp 1 figure | No MC uncertainty | Add MCSE error bars |
-| Exp 2 coverage | Single n | Extend to 4-6 n values to show convergence to nominal |
-| Exp 3 stress test | Only t_3 | Add t_5 (intermediate), AR(1) (dependence), misspec |
-```
+Where a tolerance applies, whether the interval covers 0 decides nothing. A larger B is fixed once,
+from the MCSE the decision needs, or comes from a sequential rule with valid error control.
+Adding runs until the interval gives the wanted answer invalidates the interval.
 
-**A3.3: Reporting / discipline issues** (revision quality)
-```markdown
-| Issue | Where | Fix |
-|-------|-------|-----|
-| No B justification | Throughout | State MCSE target and how B was chosen |
-| No paired comparison | Tables | Report paired loss differences method-vs-method |
-| Design details missing | All figures | State DGP, n, B and the theoretical prediction in the text that cites the figure |
-| No failure rates | All cells | Add failure-rate column |
-| Missing baselines | Exp 1-2 | Add at least one published competitor + oracle |
-| Single θ value | Exp 1-3 | Vary θ at least 3 values, or argue why one is representative |
-```
+### Steps A3 to A5: Gaps, plan, cross-audit
 
-**A3.4: Selection-bias risks** (from A2.8)
-```markdown
-| Signal | Evidence | Required action |
-|--------|----------|----------------|
-| SELECTION_RISK: omitted cells | Paper says "additional simulations available on request" | Force inclusion of all cells or explicit exclusion rationale |
-| SELECTION_RISK: omitted DGPs | Stress menu has 1 entry | Expand stress menu per theorem-matched least-favorable design |
-| SELECTION_RISK: omitted failures | No failure-rate column | Reanalyze raw outputs and report failure rates |
-```
-
-**A3.5: Tuning / procedure gaps** (from A2.9)
-```markdown
-| Gap | Method | Required action |
-|-----|--------|----------------|
-| TUNING_GAP | Proposed method shown only under oracle λ | Add data-driven λ (CV) and report performance gap |
-| TUNING_GAP | CV variability not reported | Add variability over CV folds / random init |
-```
-
-**A3.6: Computational adequacy gaps** (from A2.10)
-```markdown
-| Gap | Where claimed | Required action |
-|-----|---------------|----------------|
-| COMP_GAP: no runtime | Abstract says "scalable" | Add runtime + memory vs n,d |
-| COMP_GAP: no failure rate | Method uses iterative optimization | Add convergence statistics |
-```
-
-### Step A4: Targeted improvement plan
-
-Based on the gap analysis, produce a **minimal targeted plan** — only what's needed
-to close gaps, not a full redesign:
-
-```markdown
-# Targeted Improvement Plan
-
-## Priority 1: Close critical claim-gaps (NEW experiments)
-- E_new1: Verify Theorem 3 rate (six or more values of r_n = n^{-2/(2+d)}, one arm per d)
-- E_new2: Computational scalability (runtime + peak memory vs n)
-- E_new3: Uniformity over Θ for Corollary 1
-
-## Priority 2: Extend / strengthen existing experiments
-- Extend Exp 1 to n ∈ {50, 100, 200, 500, 1000, 2000, 5000} with MCSE bars
-- Extend Exp 2 coverage to multiple n; add Wilson CIs
-- Add t_5 and AR(1) to Exp 3 stress tests
-
-## Priority 3: Reporting + discipline fixes (NO new runs needed)
-- Recompute slope estimates with weighted regression + CI
-- Rewrite captions to state content, panels, units and uncertainty; put design and reading in the text
-- Add paired-difference reporting where possible
-- Report B-selection rationale (target MCSE per metric)
-
-## What CAN be reused from existing runs
-- Exp 1 raw results: extend rather than rerun if seed/code recoverable
-- Exp 2 raw results: extend coverage to new n
-- Exp 3 raw results: reuse t_3 cell; add t_5 + AR(1) as new cells
-
-## What MUST be rerun
-- If existing code is lost / seeds not stored, baseline experiments must be redone
-  with STRICT-tier reproducibility before extension
-```
-
-Write to `papers/<paper-name>/simulation_audit/IMPROVEMENT_PLAN.md`.
-
-### Step A5: Codex cross-audit (if Codex MCP available)
-
-After completing the audit, send it to Codex for independent verification, following
-`../stat-shared-references/codex-protocol.md`. Ask specifically whether any claim the
-audit marked `YES[*]` is actually only `PARTIAL[...]`, and whether any gap was missed —
-the failure mode here is an audit that is too generous to the paper it is auditing.
-
-Reconcile findings explicitly (ACCEPT / PUSH BACK / REQUEST CLARIFICATION with
-reasoning); a Codex objection is not automatically correct. Record the exchange, and
+The plan has four parts: new experiments for critical claims; extensions of existing
+experiments; reporting and discipline fixes that need no run; what can be reused and what
+must be rerun (reuse legitimacy). Then Codex checks the audit under
+`../stat-shared-references/codex-protocol.md`, with the prompt in
+`../stat-shared-references/examples/simulation-codex-review-prompts.md`. It receives the theorems, the
+simulation section and the audit itself (coverage matrix, adequacy audit, gap analysis, plan), and is asked
+whether any `YES[*]` is only `PARTIAL[...]` and which gap was missed: the failure mode here is an audit
+that is too generous to the paper. Reconcile findings explicitly (ACCEPT / PUSH BACK / REQUEST
+CLARIFICATION with reasoning); a Codex objection is not automatically correct. Record the exchange, and
 never downgrade or upgrade a ledger state silently to match Codex.
 
-Prompt text: `../stat-shared-references/examples/simulation-codex-review-prompts.md`.
+---
 
 ## Step 1: Design the Simulation Plan (ADEMP-style, claim-based)
 
@@ -538,7 +329,7 @@ sensitivity, failure behavior). Each gets its own block. Follow the ADEMP framew
 ```markdown
 ## Experiment E{k} — Verify {claim} ({theorem ref})
 
-### Theoretical prediction
+### Aim: the theoretical prediction
 [the exact quantity the theorem bounds, with its rate and the assumptions in force]
 
 ### Asymptotic path
@@ -551,13 +342,13 @@ mechanism, isolating device, measured proxy, attainable or upper-bound only; the
 regimes where each term dominates and the predicted crossovers. Template and devices:
 `../stat-shared-references/term-level-bound-verification.md` §2–3. Required match level: E for a single explicit inequality, TL for an explicit multi-term bound or formula.]
 
-### DGP
-[generating mechanism with explicit parameters, and why it is the right difficulty]
+### Data-generating mechanism and estimand
+[generating mechanism with explicit parameters, why it is the right difficulty, and the true value]
 
 ### Methods
 [proposed estimator + the baselines a referee will expect, run on paired replicates]
 
-### Metrics and MCSE
+### Performance measures and MCSE
 [the measured quantity, matched to what the theorem bounds; MCSE formula per metric;
 target precision that makes the claim identifiable]
 
@@ -574,8 +365,8 @@ target precision that makes the claim identifiable]
 - Computational adequacy: [runtime, memory, failure rate, scaling vs baseline — required
   whenever the paper claims practicality]
 - Bound fidelity: [required match level T / E / TL from what the theorem states, the
-  isolating device for each term, which explicit constants will be checked and at which
-  cells; or "n/a: O_P claim with implicit constants"]
+  isolating device for each term, and which explicit constants will be checked at which cells;
+  terms and constants are n/a where the theorem states none, as in an O_P rate at level T]
 
 ### Ledger row
 Claim {id} — priority {PRIMARY/SECONDARY/PERIPHERAL} — state PLANNED
@@ -598,43 +389,12 @@ is NOT sufficient. A method can survive each violation alone yet fail when they
 co-occur. Run a targeted crossed design — usually a 2×2 or 2×3 factorial of the
 critical-pair violations, not a full factorial.
 
-**Diagnostic stress: candidate menu (NOT a prescription)**.
-
-These are *starting candidates*. **You must select stressors matched to your
-theorem's specific assumptions** and add theorem-specific least-favorable DGPs.
-
-| Generic stress | Candidate DGP | ⚠ Mismatch warning |
-|--------|----------------|---------------------|
-| Heavy tails | t₃, Pareto, log-normal | t₃ still has finite variance; for "no variance" results use Cauchy / stable α<2 |
-| Dependence | AR(1), MA(q), block-bootstrap | AR(1) is short-memory parametric; long-memory / cluster / spatial / endogenous dependence need separate DGPs |
-| Misspecification | fit wrong parametric family | Choose the misspecification the theory actually targets (e.g., omitted nonlinearity vs wrong link function) |
-| Boundary | θ on ∂Θ | Be specific about which boundary (e.g., positive-definiteness boundary vs box boundary) |
-| Identifiability | near-singular Hessian | For weak-ID papers, use weak-instrument-style local-to-unidentified sequences (Andrews & Cheng 2012) |
-| Growing dim | d/n → γ | Specify γ value; spike/no-spike regime; covariance structure |
-| Outliers | ε-fraction Huber contamination | Specify contamination distribution (point mass, heavy-tail, adversarial) |
-| Small sample | n ∈ {20, 30, 50} | Often more relevant than large-n stress |
-| Weak signal | r_n → 0 in detectability sense | Critical for detection theorems; pair with heavy tails for robustness claims |
-
-**Required**: replace each generic stressor with a **theorem-matched** version.
-Example for an M-estimation theorem assuming sub-Gaussian X and bounded influence:
-
-```markdown
-## S1 (diagnostic): violate sub-Gaussian → bounded 4th moment
-DGP: X_i ~ t_5 (finite variance + 4th moment ✓, sub-G ✗)
-Theoretical prediction: none, the theorem does not cover this case. Conjecture to test: a slower rate
-
-## S2 (diagnostic): violate sub-Gaussian → infinite variance heavy tail
-DGP: X_i ~ t_{1.5} (variance infinite)
-Theoretical prediction: none. A failure is evidence against dropping the assumption, not a counterexample
-
-## S3 (least-favorable diagnostic): adversarial contamination at influence point
-DGP: clean X_i with prob 1-ε, plus mass at the worst-case point
-Theoretical prediction: tests the boundary of the influence-function bound
-
-## S4 (robustness claim): heavy-tailed AND weak signal
-DGP: X_i ~ t_5 + ‖θ*‖ shrinks at rate n^{-1/4}
-Theoretical prediction: paper's "robustness" claim requires this to hold
-```
+**Choosing stressors.** Match each one to an assumption of your theorem, and add a
+least-favorable DGP for it. A generic stressor often misses the assumption: t₃ errors
+still have a finite variance, and AR(1) dependence is short memory. State the prediction
+for each stress. Where the theorem does not cover the case there is none, and a failure
+is evidence against dropping the assumption, not a counterexample. Menu with the usual
+mismatches, and a worked set: `references/stress-tests.md`.
 
 ### 1C: Rate verification protocol
 
@@ -650,6 +410,7 @@ grid before it is run, a worked grid, and the fit: `../stat-shared-references/ra
 | `‖θ̂ − θ*‖ = O_P(r_n)` | quantiles of error$/r_n$: 50%, 90%, 99% | no quantile grows; a falling ratio also agrees |
 | `E‖θ̂ − θ*‖² = O(r_n²)` | MSE$/r_n^2$ | the ratio does not grow |
 | `P(error > C r_n) ≤ δ` with explicit C | exceedance rate per cell | at most δ (level E, Step 1C′) |
+| an exact value $R_n$ of the risk at every $n$ | the mean of the stated loss over $R_n$, per cell (MSE$/R_n$ for a squared loss only); where $R_n=0$, that mean over a loss fixed in advance | the two-sided interval inside the tolerance around 1, or around 0 where $R_n=0$, and no departure shown at any $n$ or on average; its terms by Step 1C′ |
 
 RMSE does not test an $O_P$ claim: $O_P$ puts no bound on moments, so the RMSE can diverge while the
 claim holds. An upper bound alone never predicts a two-sided slope.
@@ -683,7 +444,7 @@ loss$/q_n$ with its Monte Carlo interval.
 These criteria reach match level **T** (trend) only. When the theorem states a bound with explicit
 terms or constants, they are not sufficient: continue to Step 1C′.
 
-### 1C′: Term-level bound verification (REQUIRED when the theorem states an explicit multi-term bound or an explicit interval / variance formula; a single explicit inequality needs level E)
+### 1C′: Term-level bound verification (REQUIRED when the theorem states an explicit multi-term bound, an exact identity or an explicit interval / variance formula; a single explicit inequality needs level E)
 
 A slope can pass while a term has the wrong dependence on $d$, the bias term is
 mis-specified, or an explicit constant is violated. For a bound
@@ -701,11 +462,14 @@ $\mathrm{LHS}\le T_1+\dots+T_K$, the simulation must answer for each term.
    (the listed terms really are the bound, and the measured components really sum to the
    LHS), each explicit term's own inequality at every cell without a tolerance, per-term ratio to the analytic value
    (level and drift), exponent vector, exercised and isolated shares, and for a probability bound the
-   exceedance with Clopper–Pearson limits. Declare the dependence of a term on every path variable. Every
-   comparison uses a pre-declared tolerance band: a pass needs the whole interval inside
-   the band, a fail needs it entirely outside (or a shown violation), and anything between
-   is `WARN` for precision. Its output feeds the ledger lines and a mechanical `match_level`
-   check; it never assigns a state.
+   exceedance with Clopper–Pearson limits. Declare the dependence of a term on every path variable, and an MCSE
+   of 0 only for a value that is computed: replicates that all agree do not show that there is no error. An
+   inequality is compared with the bound itself. Ratios, exponents and reconciliations use a tolerance
+   band fixed in advance: a pass needs the whole interval inside it, a fail needs it entirely outside, and
+   anything between is `WARN` for precision. Its output feeds the ledger lines and a mechanical
+   `match_level` check; it never assigns a state. It tests upper bounds. An exact identity, an interval and a
+   variance formula also need §4.6 of the protocol: a split that is exact, no difference shown in either
+   direction, and differences on a fixed scale where a summand is negative or a stated value is 0.
 4. **Read the results by match level.** `E` (the inequality holds) with ratio far below 1
    supports validity and says nothing about the terms. An unexercised term (below the
    `min_share` everywhere) was not tested, whatever the plots show. A term no admissible DGP
@@ -715,13 +479,13 @@ $\mathrm{LHS}\le T_1+\dots+T_K$, the simulation must answer for each term.
    with its interval, check it is stable across path variables and DGP families, and label it
    as an estimate. A bound that contains one has ceiling `T`.
 6. **A violated explicit inequality is not yet a failed theorem, and an uncertified one is
-   not a violation.** Only a shown violation (lower confidence limit above the bound)
+   not a violation.** Only a shown violation (lower limit of $D$ above 0, Step A2.5)
    can lead to `CONTRADICTED[term|constant]`, and only after the CONTRADICTED protocol
    (Step A2.5). Low precision is `PARTIAL[precision]`. Test thresholds at the condition exactly as stated, since
    `c > m` and `c ≥ m` are different claims.
 7. **Codex gate.** The anatomy table, the isolating device for each term, and every
    `CONTRADICTED[term|constant]` go to Codex at medium before the verdict is written
-   (Step 4F, `CODEX_PROTOCOL.md`).
+   (Step 4F, `codex-protocol.md`).
 
 Full protocol, diagnostics, and pitfalls: `../stat-shared-references/term-level-bound-verification.md`.
 
@@ -739,33 +503,27 @@ will demand at minimum:
 | **EmpSE vs ModSE** | SE calibration | EmpSE = empirical SD of θ̂; ModSE = root mean of the estimated variances, √(mean V̂); ratio should be ≈ 1 |
 | **Bias-eliminated coverage** | Disentangle SE error from bias | Share of the *original* intervals that contain the mean estimate θ̄ instead of θ* (Morris et al. 2019); nominal here but low for θ* suggests that bias contributes. Compare the two with their Monte Carlo error. Shifting every interval to θ̄ gives no coverage |
 
-**MCSE for coverage** (Wilson / Jeffreys interval — not `sd/√B`):
-- For B replications and observed coverage p̂: MCSE = √(p̂(1−p̂)/B)
-- 95% MC interval for coverage: Wilson interval based on (p̂, B)
-
-**MCSE for size** (same binomial logic):
-- For size α (e.g., 0.05) with B reps: MCSE = √(α(1−α)/B)
-- B=1000 → MCSE ≈ 0.0069 for size at 0.05 — non-trivial precision needed
-
 **B from MCSE target, NOT from a fixed threshold**:
 - Choose target MCSE per metric (e.g., MCSE ≤ 0.005 for coverage near 0.95 → B ≥ 1900)
 - Take the final B from an independent pilot or a conservative calculation. If stopping depends on the results (the estimated MCSE is one), use an interval that is valid for that rule. Near 0 or 1 use binomial limits: the plug-in MCSE can be 0 there
 - Document each metric's chosen target MCSE in the plan
 
-References: Morris, White & Crowther (2019); Koehler, Brown & Haneuse (2009);
-Brown, Cai & DasGupta (2001, *Statistical Science*).
+On intervals for a proportion: Brown, Cai & DasGupta (2001, *Statistical Science*).
 
 ### 1D′: Metric-specific MCSE formulas (DO NOT use `sd/√B` for everything)
 
 | Metric | MCSE formula |
 |--------|-------------|
 | Mean of per-rep scalar | `sd / √B` |
-| Coverage / rejection rate (binomial) | `√(p̂(1−p̂)/B)` |
+| Coverage / rejection rate | `√(p̂(1−p̂)/B)`: independent replications, one probability, and B not chosen by the outcomes |
 | RMSE | Delta method, `MCSE(MSE) / (2 RMSE)`, or jackknife |
 | Relative efficiency (ratio of MSEs) | Delta method or paired bootstrap |
 | Median / quantile | Bootstrap or an order-statistic interval; only the latter for a discrete loss or one with an atom at zero. Not the delete-one jackknife, which is inconsistent for quantiles |
 | Fitted slope of log loss on $\log q_n$ | Weighted regression with the standard errors of the *log* loss, MCSE/loss |
-| Paired loss difference | `sd_diff / √B` where `sd_diff` is paired SD |
+| Paired loss difference | `sd_diff / √B_pair`: SD and number of the usable pairs (1E) |
+
+For a coverage or a size, give the Wilson (or Jeffreys) interval. At level 0.05, B = 1000 leaves
+an MCSE of about 0.0069.
 
 ### 1E: Method comparison — REQUIRED to be paired across replicates
 
@@ -776,36 +534,25 @@ Always include ≥1 of:
 - Naive baseline (e.g., empirical mean)
 
 **Paired-replicate rule (NOT optional)**: all methods compared in a cell must
-evaluate on the SAME replicate datasets (same RNG stream per replicate). Compare
-via paired loss differences:
-
-```
-for each cell:
-  for each rep:
-    data = generate(rng[cell, rep], n, d, dgp)
-    for each method:
-       loss[method, cell, rep] = evaluate(method, data, truth)
-  # Method comparisons within cell are PAIRED across rep
-  diff[A vs B, cell] = mean(loss[A, cell, :] - loss[B, cell, :])
-  MCSE_diff = sd_paired / sqrt(B)
-```
-
-Pairing estimates the difference directly, with a smaller variance when the losses are positively
-correlated, and is the standard for method comparisons. Report paired differences with MCSE, not just
-per-method means.
+evaluate on the SAME replicate datasets (same RNG stream per replicate). In a cell the
+difference between methods A and B is the mean over replicates of loss(A) − loss(B), and
+its MCSE is the standard deviation of these paired differences divided by √B_pair, where B_pair
+counts the replicates in which both methods gave a result. That comparison is conditional on both
+succeeding: report B, B_pair and the failures of each method beside it. If a failure has a loss fixed in
+advance, it counts with that loss and the denominator is B. Report paired differences with MCSE, not just
+per-method means, and keep the loss of every replicate: averages do not give the paired error.
 
 ### 1F: Conditional diagnostics — REQUIRED when the corresponding claim exists
 
 | If the paper claims... | You MUST run this experiment |
 |---------------------|------------------------------|
-| Method requires tuning (λ, h, K, ...) | Compare **oracle tuning** (knows ground truth) vs **data-driven tuning** (CV, BIC, plug-in). Report the gap. |
+| Method requires tuning (λ, h, K, ...) | Compare **oracle tuning** (knows ground truth) vs **data-driven tuning** (CV, BIC, plug-in). Report the gap. A theorem about fixed values is checked at fixed values and needs no such run. |
 | Method uses CV / sample splitting / random init | Report **variability over tuning randomness** with multiple seeds at the tuning layer |
 | Method has computational advantage / scalability | Report **runtime and peak memory** along the asymptotic path; not just metric values |
 | Method has theoretical robustness to misspecification | Layer-2 factorial stress (multiple violations co-occurring) |
 | Inference is asymptotic | Report **size + local power + interval length + EmpSE/ModSE ratio** (already required in 1D) |
 
-These are conditional but mandatory once their trigger exists. Top-stat-journal
-referees will demand them. Skipping = inviting major revision.
+Each is mandatory once its trigger exists: referees will ask for it.
 
 ### 1G: Anti-cherry-picking discipline (preregister the headline)
 
@@ -822,9 +569,7 @@ Record these in `SIMULATION_PLAN.md` BEFORE running anything. If the data later
 contradict the predesignated headline, REPORT the contradiction — do not silently
 swap the headline to a more flattering cell.
 
-This is not formal multiplicity correction; it is the discipline that distinguishes
-"simulation supports my method" from "simulation found cherry-picked cells that
-support my method." Top-journal referees can spot this from a mile away.
+This is no multiplicity correction. It separates support for the method from cells found to support it.
 
 ---
 
@@ -883,13 +628,13 @@ resolves in the shared install). Follow it; do not restate it here.
 
 Simulation-specific requirements this skill adds:
 
-- **Monte Carlo uncertainty is mandatory.** Every plotted point carries an MCSE error
-  bar or a shaded band. A point-estimate plot without uncertainty is not publishable,
-  and this is a hard gate, not a preference.
+- **Monte Carlo uncertainty is mandatory (hard gate).** Every plotted point carries an MCSE bar or a
+  band; where that is smaller than the symbol, the caption gives the largest MCSE instead. The MCSE of
+  every cell stays in `results/`. What the paper has to print is in `stat-evidence-checks.md` (Step 6).
 - **Theory reference lines.** Show the predicted rate slope (dashed black) and any
   nominal level such as 0.95 coverage (dashed grey), so the reader can see prediction
   against evidence in one glance.
-- **Failure rates are reported**, per cell, whenever any cell exceeds 5% nonconvergence.
+- **Failed runs are reported** per cell, however few; above 5% in any cell they get their own display.
 
 Figure choice follows the simulation claim:
 
@@ -915,13 +660,14 @@ ACCEPT / PUSH BACK / REQUEST CLARIFICATION with reasoning. This matters more her
 than elsewhere, because reflexively accepting a Codex objection can trigger CPU-days
 of needless reruns.
 
-Two passes: **pre-run** on the plan (claim coverage, DGP difficulty, n-grid range,
-replication count per metric, baseline choice, rate-identification protocol) and
-**post-run** on the findings (does the evidence actually support each claim).
+Two passes: **pre-run** on the plan, before the full runs of Step 3 (claim coverage, DGP difficulty,
+n-grid range, replication count per metric, baseline choice, rate-identification protocol), and
+**post-run** on the findings (does the evidence actually support each claim). If Codex cannot be
+reached, the log says `NOT_RUN` and why. Pilots go on, and the full runs wait for the pass or for
+the user's word to drop it. Step 6 does not wait for the post-run pass, and the report says that it is missing.
 
-Emit `simulation/codex_discussion.md` with the round-by-round record and
-`simulation/codex_design_review.md` with the per-finding reconciliation (issue,
-severity, Codex position, action taken).
+Emit `simulation/codex_discussion.md`: the record round by round and, for every finding, its severity, the
+Codex position and the action taken.
 
 **Hard rule:** when Codex flags a claim OVERCLAIMED or a result SUSPICIOUS, never
 silently edit `RECONCILIATION.md` to match. Surface the disagreement to the user and
@@ -961,48 +707,18 @@ To upgrade a "hypothesis" to a "theory revision claim", you must:
 2. Identify what proof technique would handle the relaxation
 3. Get the analytic follow-up done by `/proof-writer` or human
 
-Without these, the finding stays in the "OPEN HYPOTHESIS" column, not "CONFIRMED".
+Without these, the finding stays `HYPOTHESIS-ONLY`.
 
-After running simulations, do the final, most important step: feed findings back.
+Write `papers/<paper-name>/simulation/RECONCILIATION.md` with these parts (sample rows:
+`references/reconciliation-template.md`):
 
-Write `papers/<paper-name>/simulation/RECONCILIATION.md`:
-
-```markdown
-## Reconciliation: Theory vs Simulation
-
-### Verified predictions
-| Theorem | Predicted | Observed | Status |
-|---------|-----------|----------|--------|
-| Thm 1 rate (exact) | n^{-1/2} | error/rate within a factor 1.2 over n = 50 to 5000 (set: 1.26); slope −0.51, 95% CI [−0.54, −0.48] | ✅ Supported on this grid |
-| Thm 2 coverage | 95% | 95.1% [94.7, 95.5] at n=2000, tolerance ±1 point | ✅ Supported on this grid |
-| Thm 3 rate (upper bound) | n^{-2/(2+d)} | 90% quantile of error / rate: no growth at d=2, undecided at d=10 | 🟡 Partial |
-
-### Open hypotheses (NOT confirmed theory revisions)
-| Finding | Cells tested | What more is needed before a theory claim |
-|---------|-------------|------------------------------------------|
-| Method works at t_5 (sub-G violated, 4th moment ✓) | 6 cells along path | Test t_4, t_3.1; least-favorable contamination; analytic check whether proof technique extends |
-| Slope appears sharper than n^{-1/2} for bounded support | (n,d) grid | Verify whether bounded support is what's responsible (vary support); analytic upper-bound derivation |
-| Coverage degrades for n<50 | small-n grid | Verify across more DGPs; locate finite-sample correction in literature |
-
-### Findings that DO support keeping/strengthening an assumption
-| Finding | Cells tested | What this evidence supports |
-|---------|-------------|----------------------------|
-| Method fails at t_3 | 4 cells, multiple θ values, failure persists as n grows | Evidence against an extension to t_3 at these n. A counterexample, and which condition is needed, stay open |
-| Coverage breaks at boundary | boundary stress | Evidence for the boundary caveat of Theorem 2 at these n; keep it |
-
-### Recommendations (routing to other skills)
-- **/theory-sharpen**: Investigate whether sub-G can be relaxed to bounded 4th moment;
-  simulation suggests it but does NOT prove it
-- **/proof-writer**: If theory-sharpen's literature check finds support, draft the
-  relaxed-assumption theorem and re-verify
-- **Open**: Why does coverage overshoot for n > 2000? Suggests higher-order expansion
-  term; analytical investigation needed
-
-### Next steps
-- Send "Relax A3" finding to /theory-sharpen for literature confirmation
-- Send "Strengthen for bounded designs" to /proof-writer for new theorem draft
-- Add additional stress test: lognormal X to test bounded vs unbounded boundary
-```
+1. **Verified predictions**: theorem, predicted, observed with its interval and the tolerance fixed in
+   advance, and a status that says "supported on this grid", not "confirmed".
+2. **Open hypotheses**, which are not theory revisions: finding, cells tested, and what is still needed
+   before the theory may claim it.
+3. **Findings that support keeping or strengthening an assumption**: finding, cells tested, and what this
+   evidence supports.
+4. **Recommendations and next steps**, each with the skill it goes to.
 
 ### How findings feed back into the pipeline (hypothesis vs evidence)
 
@@ -1014,49 +730,43 @@ Write `papers/<paper-name>/simulation/RECONCILIATION.md`:
 | Assumption violated, method FAILS | EVIDENCE against dropping it at these n, HYPOTHESIS for an asymptotic claim | Step A2.5, then `/proof-writer` | Look for an analytic counterexample; refine the assumption statement |
 | Coverage degrades at small n | EVIDENCE for finite-sample regime | `/proof-repair` or `/theory-sharpen` | Add finite-sample theorem version |
 
-**Key distinction**:
-- "EVIDENCE" findings can directly update the paper.
-- "HYPOTHESIS" findings require literature search + analytic follow-up before
-  the paper is updated. Stage them in an OPEN HYPOTHESES list, not the main paper.
+A finding marked EVIDENCE can update the paper directly. A HYPOTHESIS needs a literature search and an
+analytic follow-up first; until then the paper names it at most as an open question in the Discussion.
 
 ---
 
-## Step 6: Write Simulation Section for the Paper
+## Step 6: Write the Simulation Section for the Paper
 
-Final deliverable: a complete simulation section drop-in.
+Write `papers/<paper-name>/simulation/SIMULATION_SECTION.tex` for the user to drop in; the paper itself is not
+edited. It follows the paper's argument, not the order of the plan, whose codes (E1, S2) stay in the plan.
 
-Write `papers/<paper-name>/simulation/SIMULATION_SECTION.tex`:
+- **What the main text holds.** The experiments that its claims lean on: as a rule the comparison
+  with existing methods, the finite-sample behaviour of the inference, and what happens where an
+  assumption fails. A subsection on the rate belongs there when the theorem gives an exact rate and the
+  paper's argument uses it. Checks the argument does not lean on, often the rate of an upper bound,
+  single terms and constants, and sensitivity, go to the supplement, with a sentence in the main text
+  that says what they show.
+- **Opening.** Say what the experiments are for, which results they examine, the number of
+  replications with the Monte Carlo standard error it gives for the main metric, and point to the
+  supplement for the implementation.
+- **Subsections** under plain headings ("Estimation error", "Coverage", "Dependent errors"). Each one
+  gives the design in prose (DGP, grid, baselines), what the theory predicts, what the figure or table
+  shows with its uncertainty, and the reading. One or two displays each. The caption names content,
+  panels, units and uncertainty; design and reading stand in the paragraph that cites the figure. The
+  prose quotes a number only when the claim turns on it. A detail that the plan and the results do not
+  record is marked `[AUTHOR: what is needed]`, not guessed.
+- **What was run is reported**: failed runs, and the cells and methods where the proposed method does
+  worse, with the reason if it is known.
+- **Findings that suggest an extension of the theory** are open questions for the Discussion, written as a
+  comment at the end of the file.
+- **Implementation** (software, packages, seeds, computing) and the checks named above go to
+  `SIMULATION_SUPPLEMENT.tex`. The supplement inputs it; a paper without a separate supplement inputs it
+  after `\appendix`. References between a paper and its separate supplement follow
+  `../stat-shared-references/reference-mode-protocol.md`.
 
-```latex
-\section{Simulation Studies}\label{sec:simulation}
-
-We conduct three experiments to verify the theoretical results and stress-test
-the assumptions of Theorems~\ref{thm:1}--\ref{thm:3}. Implementation details and
-seeds are provided in Section~S.5 of the supplementary material. The number of
-replications [B] keeps the Monte Carlo standard error of [the main metric] below [target].
-
-\subsection{Rate verification (Experiment~E1)}
-% The text states DGP, baselines, B and what the figure shows; the caption names content, panels, units, uncertainty
-[Description tied to figure]
-
-\subsection{Coverage of confidence intervals (Experiment~E2)}
-% Coverage details
-
-\subsection{Stress tests (Experiments~S1-S3)}
-% Each stress described, results referenced
-
-\subsection{Summary of empirical findings}
-% Reconciliation results that go into the paper
-% Findings that lead to theoretical extensions go in Discussion, not here
-```
-
-Notes:
-- Section structure: rate verification → coverage → stress tests → summary
-- Each subsection has 1-2 figures, max
-- Defer ALL implementation detail to a supplement section
-- State the theoretical prediction in the text that cites each figure
-- Use the Reference Mode from `/proof-repair` (Mode A vs Mode B) to handle
-  cross-file references to theorems
+What a referee asks of these displays (Monte Carlo error, paired differences, failed runs, validation
+by goal): `../stat-shared-references/stat-evidence-checks.md` (writing repo; resolves in the shared
+install).
 
 ---
 
@@ -1068,42 +778,22 @@ For a single theorem's quick verification:
 /theory-simulation papers/my-paper/ --thm "Theorem 1" --quick
 ```
 
-Runs E1 (rate verification) only, B=200, fewer sample sizes, single figure. This is a pilot: it
-finds coding errors and gross disagreement, and it never moves a claim beyond `PARTIAL[precision,grid]`.
+Runs the check of that theorem only (Step 1C for a rate), B=200, fewer sample sizes, single figure. This is a
+pilot: it finds coding errors and gross disagreement, and it never moves a claim beyond `PARTIAL[precision,grid]`.
 
 ---
 
 ## Output Summary
 
-When complete, report to user:
+When complete, report to the user:
 
-```
-Simulation study complete for [Paper].
+- how many experiments were run (verification, stress, sensitivity) and the total CPU time, or planned only;
+- the final ledger state of every claim: how many of the N predictions are supported, how many
+  discrepancies there are, and where they were traced (`RECONCILIATION.md`);
+- how many hypotheses go to `/theory-sharpen` and to `/proof-writer`, and how many questions stay open;
+- the files under `simulation/`: `SIMULATION_PLAN.md`, `RECONCILIATION.md`, `SIMULATION_SECTION.tex` and
+  `SIMULATION_SUPPLEMENT.tex`, `src/`, `results/*.csv` (raw and aggregated), `figures/*.pdf`; after an audit,
+  the files of the table in AUDIT MODE.
 
-Experiments run:
-├── Baseline (rate verification): E1, E2, ... — X experiments
-├── Stress tests: S1-S{K} — assumption violation tests
-├── Sensitivity: nuisance parameter sweeps
-└── Total CPU time: H hours
-
-Findings:
-├── Confirmed predictions: A/N theorems
-├── Discrepancies: B issues (see RECONCILIATION.md)
-├── Theory-relaxation opportunities: K (forward to /theory-sharpen)
-├── Theory-strengthening opportunities: M (forward to /proof-writer)
-└── Open questions: J
-
-Files:
-├── simulation/SIMULATION_PLAN.md
-├── simulation/RECONCILIATION.md
-├── simulation/SIMULATION_SECTION.tex
-├── simulation/src/ — reusable code
-├── simulation/results/*.csv — raw + aggregated data
-└── simulation/figures/*.pdf — publication-grade figures (no titles, captions ready)
-
-Next steps:
-  - Review RECONCILIATION.md for theory iteration ideas
-  - Feed relaxation hints to /theory-sharpen
-  - Drop SIMULATION_SECTION.tex into your paper
-  - Verify all figures render correctly when compiled into the paper
-```
+Then name the next steps: read `RECONCILIATION.md` for ideas on the theory, compile the paper with
+`SIMULATION_SECTION.tex`, and see that every figure renders correctly at its final size.

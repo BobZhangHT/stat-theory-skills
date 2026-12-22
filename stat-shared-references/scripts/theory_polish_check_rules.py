@@ -10,7 +10,7 @@ dependency changes are REVIEW; style signals are CANDIDATE.
 Bump RULES_VERSION on any change.
 """
 
-RULES_VERSION = "1.5.0"
+RULES_VERSION = "1.6.0"
 
 SUPPLEMENT_MODES = ["linked-appendix", "separate-self-contained"]
 
@@ -27,10 +27,79 @@ HYPOTHESIS_LABEL_RE = r"^(?:(?:ass|asm|asmp|assum|assumption|cond|condition|hyp)
 LEAD_KINDS = {"theorem", "proposition", "corollary", "lemma"}
 DISPLAY_KINDS = {"theorem", "proposition"}
 
-# The statement must OPEN with its hypotheses: the first word is a hypothesis marker
-# (case-insensitive), or the first clause (up to the first comma or colon) references
-# a hypothesis label. "X holds under Assumption 1" opens with the conclusion and is flagged.
-HYPOTHESIS_LEAD_RE = r"(?i)^\s*(?:\\noindent\s*)?(?:under|suppose|assume|assuming|let|if|given|for\s+(?:every|all|any|each))\b"
+# The statement must OPEN with its hypotheses or its setting: the first words introduce one
+# (case-insensitive), or the first clause (up to the first comma or colon) references a
+# hypothesis label. "X holds under Assumption 1" opens with the conclusion and is flagged.
+# "For", "in", "with", "on" and "as" also open conclusions ("With $95\\%$ probability", "In
+# probability the model converges", "For the first time"), so each counts only in the forms listed
+# here: before a quantifier, a choice of a quantity, a limit, or the noun of a setting that ends the
+# phrase. The words were checked on the theorems, propositions, corollaries and lemmas of 29 papers
+# accepted in 2026.
+_S = r"(?:\s|~|\\[ ,])+"
+_REF = r"\\(?:eqref|[cC]?ref|[cC]refrange|autoref|cite[a-z]*)(?![A-Za-z])"
+_SETTING = (r"(?:models?|settings?|set-?\s?ups?|regimes?|frameworks?|situations?|scenarios?|cases?|problems?|designs?"
+            r"|experiments?|trials?|class(?:es)?|contexts?|notations?|dimensions?|asymptotics)")
+_CONDITION = r"(?:conditions?|assumptions?|definitions?|choices?|hypotheses|requirements?)"
+_OBJECT = (r"(?:vectors?|matri(?:x|ces)|tensors?|arrays?|functions?|sequences?|series|sets?|subsets?|variables?"
+           r"|distributions?|measures?|process(?:es)?|observations?|samples?|points?|values?|events?|graphs?|index|indices"
+           r"|integers?|numbers?|constants?|pairs?|operators?|kernels?|densit(?:y|ies)|parameters?|weights?|scores?|estimators?"
+           r"|estimands?|statistics?|tests?|norms?|polynomials?|intervals?|populations?|partitions?|trees?|networks?)")
+# What may stand between the preposition and its noun: no determiner, no preposition and no word of
+# probability, after which the noun would be the subject of the sentence.
+_BETWEEN = (r"(?:(?!(?:the|an?|this|these|our|its|of|in|by|to|with|and|that|which|probability|confidence|expectation"
+            r"|distribution|law|mean|variation|general|particular|fact|practice|principle|sake"
+            r"|purposes?|reasons?|time(?!\s+(?:series|points?|steps?|horizon)\b))(?:\s|~))(?:[\w.-]+|(?:fixed|given),)" + _S + r")")
+_ENDS = (r"(?=[\s~]*(?:[,:$(\d]|\\\(|" + _REF + r"|(?:of|with|where|when|as|in|on|from|for|above|below|described|defined|considered"
+         r"|introduced|given|satisfying|whose|that|such|and|the|an?|we|it|there|this|these|every|each|any|no|both|all)\b))")
+_LIMIT = r"\\(?:to|rightarrow|longrightarrow|downarrow|uparrow|nearrow|searrow)(?![A-Za-z])"
+HYPOTHESIS_LEAD_RE = (
+    r"(?i)^(?:(?:now|also|further|furthermore|additionally|moreover|next|again|then|finally)\b,?\s+)?"
+    r"(?:we\s+(?:(?:also|further|now)\s+)?)?(?:(?:"
+    r"under|suppose|supposing|assume|assuming|let|letting|if|given|grant|granting|granted|provided"
+    r"|consider|considering|fix|fixing|define|denote|denoting|choose|take|write|when|whenever"
+    r"|conditional(?:ly)?\s+on)\b(?!-)|set" + _S + r"(?:\$|\\\()|recall" + _S + r"(?:that\b|the\b|from\b|our\b|\$|\\)"
+    r"|on" + _S + r"(?:the\s+(?:same\s+)?event\b|\$|\\\()"
+    r"|for" + _S + r"(?!all\s+(?:practical|intents)\b)(?:(?:any|every|each|all|almost\s+(?:all|every)|both|some|two|three|given|fixed"
+    r"|specified|arbitrary|general|generic|sufficiently|large|small)\b(?!\s+(?:reasons?|purposes?|time)\b)|\$|\\\("
+    r"|(?:(?:the|an?|this|these)" + _S + r")?" + _BETWEEN + r"{0,6}?(?:" + _SETTING + r"|" + _OBJECT + r")\b" + _ENDS + r")"
+    r"|in" + _S + r"(?!this\s+case\b)(?:addition" + _S + r"to" + _S + r"(?:the" + _S + r")?" + _BETWEEN + r"{0,2}?" + _CONDITION + r"\b"
+    r"|(?:(?:the|an?|this|our|any|each|every|such)" + _S + r")?" + _BETWEEN + r"{0,3}?" + _SETTING + r"\b" + _ENDS + r")"
+    r"|with" + _S + r"(?:(?!\$[^$]*(?-i:\\Pr|\\PP|\\prob|\\mathbb\s*\{?P|\bP)(?![a-z]))"
+    r"\$[^$]*(?:[=<>]|\\(?:in|to|le|leq|ge|geq|ll|gg|asymp|sim|simeq|propto|subset|subseteq|equiv|coloneqq|rightarrow|downarrow"
+    r"|uparrow)(?![A-Za-z]))[^$]*\$(?!" + _S + r"(?:probability|confidence|error|accuracy)\b)"
+    r"|\$[^$]*\$" + _S + r"(?:as|defined|given|denoting|fixed|being|chosen|from|in)\b"
+    r"|(?:(?:the|an?|this|these|our|any|each)" + _S + r")?" + _BETWEEN + r"{0,2}?(?:" + _CONDITION + r"|" + _SETTING + r")\b" + _ENDS + r")"
+    r"|as" + _S + r"(?:both" + _S + r")?(?:\$[^$]*" + _LIMIT + r"[^$]*\$|(?:the" + _S + r")?(?:\$[^$]*\$|sample\s+size|dimension"
+    r"|number\s+of\s+\w+)(?:" + _S + r"\$[^$]*\$)?(?:" + _S + r"and" + _S + r"(?:the" + _S + r")?(?:\$[^$]*\$|[a-z]+(?:\s+[a-z]+)?))?"
+    + _S + r"(?:tends?|goe?s?|grows?|diverges?|approach(?:es)?|increases?\s+to)\b))")
+# What may stand before the first words and is not the opening of the statement: spacing, font
+# and colour commands, and a run-in title. A title is a noun group from the words below
+# ("\\textbf{Upper bound.}", "\\emph{Rate of convergence:}", "\\textbf{Part (i).}"); any other
+# text in bold is the opening itself, for it may be a sentence ("\\textbf{The bias disappears.}").
+# An attribution or a title in parentheses, an item label and a citation used as a title are
+# skipped in theory_polish_check._skip_lead.
+_TITLE_MOD = (r"(?:asymptotic|upper|lower|uniform|pointwise|simultaneous|oracle|finite-sample|large-sample|local|global|strong|weak"
+              r"|minimax|optimal|sharp|exact|approximate|main|limiting|joint|marginal|conditional|type|i|ii|error|false|discovery"
+              r"|family-?wise|convergence|rate|support|selection|estimation|prediction|risk|first|second|third|general)")
+_TITLE_HEAD = (r"(?:consistency|normality|convergence|distribution|expansion|representation|decomposition|characteri[sz]ation"
+               r"|equivalence|existence|uniqueness|identification|identifiability|efficiency|robustness|optimality|validity"
+               r"|coverage|power|size|bounds?|rates?|inequalit(?:y|ies)|risk|regret|bias|variance|errors?|control|recovery|sparsity"
+               r"|stability|approximation|limits?|theorem|cases?|parts?|steps?|regime|setting|property|selection|estimation"
+               r"|prediction)(?:\s+(?:\d+|\([a-z\d]+\)|[ivx]+))?")
+_TITLE_GROUP = r"(?:(?:the|an?)\s+)?(?:" + _TITLE_MOD + r"\s+(?:and\s+)?)*" + _TITLE_HEAD
+_TITLE = r"\s*" + _TITLE_GROUP + r"(?:\s+(?:of|for|in|and|under)\s+" + _TITLE_GROUP + r")*\s*"
+LEAD_LAYOUT_RE = (
+    r"[\s~{}]+|\\[\s,;:!/\\]"
+    r"|\\(?:it|rm|sl|em|bf|sc|sf|tt|normalfont|itshape|slshape|upshape|scshape|bfseries|mdseries|rmfamily"
+    r"|sffamily|noindent|leavevmode|indent|par|ignorespaces|smallskip|medskip|bigskip|quad|qquad|newline"
+    r"|hfill|phantomsection|sloppy|small|normalsize)(?![A-Za-z@])"
+    r"|\\(?:vspace|hspace|vskip|hskip|color|index)\*?\s*(?:\[[^\]]*\])?\{[^{}]*\}"
+    r"|\\emergencystretch\s*=?\s*[\d.]+\s*[a-z]{2}"
+    r"|\\(?:textbf|textit|emph|textsc|textsf|underline)\s*\{(?i:" + _TITLE + r")(?:[.:]\s*\}|\}\s*[.:])")
+# A macro whose braces hold the text itself (\red{Assume that ...}, \textcolor{blue}{Let ...}).
+LEAD_WRAPPER_RE = (r"\\textcolor\s*(?:\[[^\]]*\])?\{[^{}]*\}\s*\{"
+                   r"|\\(?!(?:[A-Za-z]*cite|[A-Za-z]*ref|begin|end|item|label)[A-Za-z]*)[A-Za-z@]+\s*\{(?=\s*[A-Za-z(\\])")
+LEAD_CITATION_RE = r"\\[cC]ite[A-Za-z]*\*?\s*(?:\[[^\]]*\]\s*){0,2}\{[^{}]*\}[\s.,:;}]*(?=[A-Z])"
 
 # Display math inside a statement.
 DISPLAY_RE = r"\\\[|\$\$|\\begin\{(?:equation|align|gather|multline|eqnarray|flalign|alignat)\*?\}"

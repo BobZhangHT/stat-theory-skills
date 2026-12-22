@@ -247,6 +247,66 @@ class CandidateTest(unittest.TestCase):
         self.assertIn("statement_no_hypothesis_lead", cands)
         self.assertIn("statement_no_display", cands)
 
+    def test_statement_lead_words(self):
+        """79 of 448 statements in accepted papers were flagged although they open with a setting."""
+        lead = lambda s: bool(tpc._LEAD_RE.search(tpc._first_sentence(s)))
+        for s in (r"Consider a trial with $K$ arms.", r"Fix $j$ and $\alpha\in(0,1)$.", r"Define $P=AA^\top$. Then",
+                  r"Denote by $T$ the first time.", r"Recall that $R$ is convex.", r"Choose thresholds $a<b$.",
+                  r"In model~\eqref{m}, let $a$ be", r"In the setting of Theorem~\ref{t}, we have",
+                  r"In addition to the conditions of Theorem 1, suppose", r"When $n>p$, the solution",
+                  r"For $x\in\mathbb R^d$, the cone", r"For vectors $a,b$ with $\|a\|=1$,", r"As $n\to\infty$, the",
+                  r"With Conditions 1--3, the matrix", r"We define $L$ to be the matrix.", r"Now let $h$ be a density.",
+                  r"On the event $E$, the estimate", r"Conditionally on $X$, the errors", r"With $h=n^{-1/5}$, the",
+                  r"With $h$ as in (3), the", r"With the notation of Theorem 1, the", r"In the regime $p/n\to\gamma$, the",
+                  r"In a linear model with fixed design, the", r"In dimension $d\ge3$, the", r"For~$x$ in the unit ball, the",
+                  r"For model~\eqref{m}, we", r"For large $n$, the", r"For the dual norm in~\eqref{d}, we have",
+                  r"For an i.i.d.\ sub-Gaussian tensor $Z$ with proxy $1$, we", r"For a fixed, bounded vector $w$, we",
+                  r"For the time series $X_t$, let", r"For the class $\mathcal F$, let", r"In high dimensions, the",
+                  r"With this choice the estimator", r"With $\lambda_n \asymp \sqrt{\log p/n}$, the", r"Set $k=2$. Then",
+                  r"As $n$ and $p$ tend to infinity, it", r"As the sample size grows, the", r"In this model the estimator"):
+            self.assertTrue(lead(s), s)
+        for s in (r"The estimator satisfies", r"There exists a constant $C$ such that, for all $n$,", r"We have $a=b$.",
+                  r"With probability at least $1-\delta$, the", r"With high probability, the", r"In particular, the",
+                  r"In probability, the ratio", r"As a consequence, the", r"For completeness, the",
+                  r"With $95\%$ probability, the error vanishes.", r"With probability one, the estimator converges.",
+                  r"With arbitrarily small error, the estimator recovers the support.", r"For this reason, the",
+                  r"In total variation, the posterior converges.", r"In $L_2$, the estimator converges.",
+                  r"With $1-\delta\ge0.9$ confidence, the", r"In this case, the", r"For reasons of symmetry, the",
+                  r"Information is lost when", r"Settings differ.", r"\[ a = b \]",
+                  # the noun of a setting is the subject here, and the phrase before it qualifies the conclusion
+                  r"In probability the model converges.", r"With high probability assumptions hold.",
+                  r"With high probability the model of Theorem 1 is selected.", r"With probability one the model is correct.",
+                  r"In distribution the model converges.", r"In general the model converges.", r"In the limit the model is",
+                  r"In mean square the estimator of the model converges.", r"With $\Pr(E)\ge 1-\delta$ the bound holds.",
+                  r"For the first time, the estimator attains the bound.", r"For the most part the model is identified.",
+                  r"For all practical purposes the estimator is", r"For two reasons the bound holds.", r"For the record, the",
+                  r"As the sample size doubles, the variance halves.", r"As $\hat\theta$ is consistent, the plug-in is",
+                  r"In addition to its efficiency, the estimator is robust.", r"Under-smoothing removes the bias.",
+                  r"Recall and precision converge.", r"Set identification holds."):
+            self.assertFalse(lead(s), s)
+
+    def test_statement_lead_after_layout_and_titles(self):
+        lead = lambda s: bool(tpc._LEAD_RE.search(tpc._first_sentence(s)))
+        for s in (r"\it\label{l} Under Assumption 1, the", r"[Title]\it\label{l} Suppose that $a>0$.",
+                  "\\label{l}\\\nLet $I$ be nonempty.", r"\rm Under assumptions \textbf{(A1)} and \textbf{(A2)}, the",
+                  r"[Case $1<b$]\label{b^{**}< b < b^*} Assume that $b>1$.", r"\red{Under Assumption 1}, for any $a$",
+                  r"\textcolor{blue}{Let} $a>0$.", r"\emergencystretch=2em Consider the values", r"\noindent Let $a>0$.",
+                  r"(\cite{n}, Theorem 1)\label{l} Under the same conditions, we", r"(Weyl's theorem; Weyl (1912)). If $a>0$,",
+                  r"\textnormal{(\citet[Theorem 1.6]{p})} Let $h$ be a density.", r"{\citep[Lemma~S3]{s}}\label{l} Let $n$ be",
+                  r"\textbf{Consistency.} Under Assumption 1, the", r"\emph{Rate}: Suppose that $a>0$.",
+                  r"\textbf{Upper and lower bounds.} Let $n>1$.", r"\emph{Rate of convergence:} Under Assumption 1, the",
+                  r"\textbf{Asymptotic normality}. Let $n>1$.", r"\textbf{Part (i).} Suppose that $a>0$.",
+                  r"\begin{enumerate}[label=(\roman*)] \item[(a)] If $n>p$, then", r"(i) Suppose that $a>0$."):
+            self.assertTrue(lead(s), s)
+        for s in (r"\it The estimator is consistent.", r"\citet{n} showed that", r"(Consistency) The estimator is",
+                  r"\red{The estimator} is", r"\textbf{Rate.} The estimator is", r"\method{} is consistent.",
+                  r"\textbf{The estimator is consistent.} Under Assumption 1 it is efficient.",
+                  r"\textbf{The bias disappears.} Under Assumption 1 it is efficient.", r"\textbf{$A=B$.} Let $n>1$.",
+                  r"\textbf{Truncation preserves consistency.} Let $n>1$.", r"\textbf{The bias bounds variance.} Let $n>1$.",
+                  r"\emph{The procedure controls the error rate.} Suppose that $a>0$."):
+            self.assertFalse(lead(s), s)
+        self.assertEqual(tpc._skip_lead("(never closed"), "(never closed")
+
     def test_exit_code_ignores_candidates(self):
         c = Case(BASE, BASE.replace("Combining Lemma", "Clearly, Lemma"))   # same length
         try:
@@ -366,8 +426,16 @@ PKG_OK = PKG.format(ledger="- O3 [deviation bound] — CLOSED-LOCAL. Closed at: 
 APP_HEAD = "\n" + r"\appendix" + "\n" + r"\section{Proofs}\label{app:proofs}" + "\n"
 # The lemma sits in the appendix (an auxiliary unit); the theorem in the main text uses it.
 ABASE = PRE + r"All proofs are in the Appendix." + "\n" + THM + APP_HEAD + LEM + END
-LOCK_HEAD = ("| Citation site | Reference | Citation purpose | Verification level at decision |\n"
-             "|---|---|---|---|\n")
+LOCK_HEAD = ("| Citation site | Reference | Citation purpose | Role in literature | Role relative to current paper "
+             "| Source version at decision | Entry hash at decision | Verification level at decision "
+             "| Axis or lineage bridge recorded | Decision date |\n" + "|---" * 10 + "|\n")
+
+
+def lock_row(purpose, level="independently_checked", site="thm1:hoeffding", ref="paper:hoeffding1963#thm2", bridge="n/a"):
+    return f"| {site} | {ref} | {purpose} | anchor | tool_source | published | sha256:a | {level} | {bridge} | 2026-12-01 |\n"
+
+
+FORM = "form: bounded independent summands, constant 2"
 
 
 def schema_map(target="Hoeffding", ob="PROOF_PACKAGE_thm.md#O3", old="lem:dev"):
@@ -452,7 +520,7 @@ class ReplacementTest(unittest.TestCase):
 
     CITED = PRE + THM.replace(r"Combining Lemma~\ref{lem:dev} with a union bound",
                               r"Theorem~2 of \citet{hoeffding1963} and a union bound") + END
-    OK_LOCK = LOCK_HEAD + "| thm1:hoeffding | paper:hoeffding1963#thm2 | load_bearing | independently_checked |\n"
+    OK_LOCK = LOCK_HEAD + lock_row("load_bearing")
 
     def cite_case(self, lock, after=None):
         pmap = {"replacements": {"lem:dev": {"by": "citation", "target": "thm1:hoeffding",
@@ -467,13 +535,29 @@ class ReplacementTest(unittest.TestCase):
     def test_citation_lock_rows(self):
         ok = self.OK_LOCK
         self.assertEqual(actionable(self.cite_case(ok)), [])
-        history = (LOCK_HEAD + "| thm1:hoeffding | paper:hoeffding1963#thm2 | attribution | source_checked |\n"
-                   + ok.split("\n", 2)[2])
+        history = LOCK_HEAD + lock_row("attribution", "source_checked") + lock_row("load_bearing")
         self.assertEqual(core_fails(self.cite_case(history)), [])
+        tool = LOCK_HEAD + lock_row("standard_tool", "source_checked", bridge=FORM)
+        self.assertEqual(core_fails(self.cite_case(tool)), [])
+        gone = ok + lock_row("none", ref="", bridge="replaces: load_bearing")
         for why, lock in {
-            "site absent": LOCK_HEAD + "| thm9:other | paper:hoeffding1963#thm2 | load_bearing | x |\n",
-            "same paper, other site": LOCK_HEAD + "| supp:hoeff | paper:hoeffding1963#thm2 | load_bearing | x |\n",
-            "inadmissible purpose": LOCK_HEAD + "| thm1:hoeffding | paper:hoeffding1963#thm2 | attribution | x |\n",
+            "site absent": LOCK_HEAD + lock_row("load_bearing", site="thm9:other"),
+            "same paper, other site": LOCK_HEAD + lock_row("load_bearing", site="supp:hoeff"),
+            "inadmissible purpose": LOCK_HEAD + lock_row("attribution"),
+            "retired": ok + lock_row("none", bridge="replaces: load_bearing"),
+            "downgraded": ok + lock_row("attribution", bridge="claim withdrawn; replaces: load_bearing"),
+            "not verified for a proof": tool.replace("source_checked", "unverified_extract"),
+            "form of the tool not said": tool.replace(FORM, "n/a"),
+            "a remark in place of the form": tool.replace(FORM, "see proof"),
+            "no result named": ok.replace("#thm2", "#"),
+            "only the paper named": ok.replace("#thm2", ""),
+            "load-bearing, source checked only": LOCK_HEAD + lock_row("load_bearing", "source_checked"),
+            "removal without its purpose": ok + lock_row("none"),
+            "removal without a reference": gone,
+            "the same without outer pipes": "".join(x.strip("|\n ") + "\n" for x in gone.splitlines()),
+            "removal with a damaged character": ok + lock_row("none", bridge="replaces: load_bearin\ufffd"),
+            "unreadable row": ok + "| supp:hoeff | paper:hoeffding1963#thm2 | load_bearing |\n",
+            "no table": "The bound is that of paper:hoeffding1963#thm2.\n",
         }.items():
             f = self.cite_case(lock)
             self.assertIn("replacement_lock_invalid", ids(f, "FAIL"), why)
@@ -483,14 +567,14 @@ class ReplacementTest(unittest.TestCase):
         self.assertIn("replacement_use_unverified", ids(f, "REVIEW"))
         macro = self.CITED.replace(r"\citet{hoeffding1963}", r"\mycite{hoeffding1963}")
         self.assertIn("replacement_use_unverified", ids(self.cite_case(ok, after=macro), "REVIEW"))
-        for extra in ("| thm1:hoeffding | paper:bennett1962#thm1 | standard_tool | source_checked |\n",
-                      "| thm1:hoeffding | paper:hoeffding1963#thm9 | standard_tool | source_checked |\n"):
+        for extra in (lock_row("standard_tool", ref="paper:bennett1962#thm1", bridge="form: variance form"),
+                      lock_row("standard_tool", ref="paper:hoeffding1963#thm9", bridge="form: variance form")):
             f = self.cite_case(ok + extra)
             self.assertEqual(core_fails(f), [])
             self.assertTrue(any("several references" in x.message for x in f if x.id == "replacement_use_unverified"))
 
     def test_lock_row_needs_a_usable_reference(self):
-        blank = LOCK_HEAD + "| thm1:hoeffding | | load_bearing | independently_checked |\n"
+        blank = LOCK_HEAD + lock_row("load_bearing", ref="")
         nocol = ("| Citation site | Citation purpose | Verification level at decision |\n|---|---|---|\n"
                  "| thm1:hoeffding | load_bearing | independently_checked |\n")
         for lock in (blank, nocol):
@@ -526,7 +610,7 @@ class ReplacementTest(unittest.TestCase):
         self.assertEqual(actionable(self.cite_case(self.OK_LOCK, after=live)), [])
 
     def test_one_reference_with_two_purposes(self):
-        two = self.OK_LOCK + "| thm1:hoeffding | paper:hoeffding1963#thm2 | standard_tool | source_checked |\n"
+        two = self.OK_LOCK + lock_row("standard_tool", "source_checked", bridge=FORM)
         f = self.cite_case(two)
         self.assertEqual(core_fails(f), [])
         self.assertTrue(any("more than one purpose" in x.message for x in f if x.id == "replacement_use_unverified"))

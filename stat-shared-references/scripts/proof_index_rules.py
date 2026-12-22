@@ -6,7 +6,7 @@ emits an automatic rules_digest (script body + this file, CRLF-normalized)
 alongside it to pin provenance.
 """
 
-RULES_VERSION = "1.3.0"
+RULES_VERSION = "1.4.0"
 
 # Canonical theorem-like kinds that are inventoried.
 THEOREM_ENVIRONMENTS = [

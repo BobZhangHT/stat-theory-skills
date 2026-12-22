@@ -1,4 +1,4 @@
-# Worked Example: Codex Cross-Assessment (theory-sharpen Step 5B)
+# Worked Example: Codex Cross-Assessment (theory-sharpen Step 5D)
 
 Dialogue discipline is in `codex-protocol.md`; this is the reconciliation shape.
 
@@ -8,7 +8,7 @@ to **discuss with iteratively**, not an oracle to defer to. For each Codex findi
 about whether an assumption can be relaxed or a rate sharpened, Claude MUST decide
 explicitly: ACCEPT (with reasoning), PUSH BACK (with substantive counter-argument),
 or REQUEST CLARIFICATION. Especially critical here because simulation/Codex
-evidence can OVERCLAIM theory relaxation — see the asymmetry rule in Step 5A.
+evidence can OVERCLAIM theory relaxation: see the asymmetry rule in `/theory-simulation` Step 5.
 The skill must emit `codex_discussion.md` documenting the full round-by-round
 dialogue.
 
@@ -19,7 +19,8 @@ so it can surface blind spots.
 **Assessment 1: Assumption relaxation feasibility**
 ```
 mcp__codex__codex:
-  config: {"model_reasoning_effort": "high"}
+  model: gpt-6.3-astra
+  config: {"model_reasoning_effort": "medium"}
   prompt: |
     You are an expert in mathematical statistics and ML theory.
 
@@ -45,7 +46,8 @@ mcp__codex__codex:
 **Assessment 2: Rate optimality check**
 ```
 mcp__codex__codex:
-  config: {"model_reasoning_effort": "high"}
+  model: gpt-6.3-astra
+  config: {"model_reasoning_effort": "medium"}
   prompt: |
     A paper proves [result] with rate [rate] under assumptions [list].
 
@@ -62,7 +64,8 @@ mcp__codex__codex:
 **Assessment 3: Theory-practice gap**
 ```
 mcp__codex__codex:
-  config: {"model_reasoning_effort": "high"}
+  model: gpt-6.3-astra
+  config: {"model_reasoning_effort": "medium"}
   prompt: |
     A paper proposes [model description] and proves theoretical guarantees under
     assumptions [list]. The experiments test [experimental setup].

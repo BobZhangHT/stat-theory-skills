@@ -86,10 +86,15 @@ The index/freeze pair yields (under logical names, see `proof-audit-schema.md` s
 - **Proof of each result**, in the main file or the supplement, credited on this evidence in this order: its title
   names the result (`\ref`, or a printed number through a current `.aux`); it follows the statement directly; it
   stands under a "Proof of ..." heading; the result is the only unproved one it can belong to. With several
-  candidates, or a title that names nothing the index can find, no result is credited. Text that LaTeX does not
-  print (`\iffalse`, the `comment` environment, a switch set to false, anything after `\end{document}`) and a proof
-  without an argument ("Proof omitted", "See Appendix B") count as no proof; a text headed as a sketch counts as a
-  sketch.
+  candidates, or a title that names nothing the index can find, no result is credited. Under such a heading the proof
+  is over at the end of its last proof environment, and later text counts only when it says that the proof goes on: a
+  heading ("Step 2", "The converse"), or the sentence right after the environment ("It remains to show", "(ii)"), and
+  what follows up to the next heading. Whatever else stands there is left out, displays and subordinate headings
+  included, also a sentence that uses another result and the rest of a proof in running text after an environment
+  such as "Proof of the claim", and `proof_end_unclear` names every line of it. Read those lines in the source: it is
+  the one place where the index leaves printed text out of a proof. Text that LaTeX does not print (`\iffalse`, the
+  `comment` environment, a switch set to false, anything after `\end{document}`) and a proof without an argument
+  ("Proof omitted", "See Appendix B") count as no proof; a text headed as a sketch counts as a sketch.
 - **Dependency graph**, topological layers (a valid check order) and `cycles` (results that cite one another).
 - **Cross-reference integrity**: `\ref`/`\cref` targets with no `\label` (`undefined_refs`), and under
   `separate-self-contained` references to a label of the other file (`cross_file_ref_leak`). Labels that a file
@@ -113,6 +118,7 @@ Five lists need an answer before the results they name can pass. `index` prints 
 | `proof_title_unresolved` | the title or heading names a result that is not in the paper, or a printed number that no current `.aux` explains; `credits` lists the results it names correctly, and they do not pass either until the title is corrected or their place is given |
 | `proof_unattributed` | several unproved results come before the proof, or none |
 | `proof_place_conflict` | the place recorded for a result holds a proof that a title or heading gives to another result, or only statements; the recorded place is void |
+| `proof_end_unclear` | text after the proof environment under a "Proof of ..." heading is not counted as proof; the reason gives all its lines (`FILE:FIRST-LAST`) and quotes how it begins, with the first sentence that makes the results wait. The results in `credits` wait for an answer in three cases: the text argues and does not say that the proof goes on ("By Theorem 2 the bound holds", "The rate agrees with that of Theorem 2"); the section goes on with the proof, or ends it ("This completes the proof"), after that text; the text does go on with the proof, but with it this proof and that of a result it names would rest on one another. Read it, then record the whole proof with `--proof-at`, with that text or without it; what is recorded counts in full, a circle too. With empty `credits` nothing waits (a remark, the next result, or a comment after a proof with a title of its own): read the text once, and record the place if it is an argument after all |
 | `proof_without_argument` | the text says no more than that a proof is omitted or stands elsewhere |
 | `restatement_differs` | a repeated statement does not read as the original, so its proof is not credited to the original |
 

@@ -35,6 +35,16 @@ B = 4000 per cell, fixed before the main run. The 99% quantile then rests on abo
 an independent pilot with B = 500 its relative standard error suggested [value] at B = 4000, small enough
 for the rule below.
 
+### Adequacy dimensions
+- Truth source: θ* is set by the design, so it has no error of its own.
+- Selection discipline: every cell, method and failed run is reported.
+- Tuning protocol: [the data-driven rule of each method]; the oracle is labelled as one.
+- Computational adequacy: runtime and failure rate per cell; the paper claims no speed.
+- Bound fidelity: required level T, since the constant is implicit; no term or constant to check.
+
+### Ledger row
+Claim C1 — priority PRIMARY — state PLANNED
+
 ### Decision rule (fixed before running)
 - Regress the log of each quantile of √n‖θ̂ − θ*‖ on log n.
 - The growth allowed over the whole grid is a factor of 1.26, that is a slope of 0.05 on log n

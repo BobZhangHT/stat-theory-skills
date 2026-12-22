@@ -31,6 +31,11 @@ Required level is set by what the theorem states:
 | $O_P(\cdot)$ / $\Theta(\cdot)$ rate, implicit constants | `T` | none: `YES[strong]` is reachable at `T` if every dimension holds |
 | one explicit inequality $L\le C\,r_n$, explicit $C$ | `E` | `PARTIAL[constant]` if $C$ is never checked |
 | explicit multi-term bound (sum or max) or explicit interval / variance formula | `TL` | `PARTIAL[term]` |
+| exact identity $L=T_1+\dots+T_K$ at every $n$ | `TL`, both sides tested (4.6) | `PARTIAL[constant]`, `PARTIAL[term]` |
+
+A limit alone, such as asymptotic coverage or normality, is none of these and has no level (`n/a`). Its evidence is an
+interval inside a tolerance fixed in advance, along the path of the theorem. A finite-sample coverage guarantee is an
+explicit inequality (4.5).
 
 Rules:
 
@@ -40,7 +45,7 @@ Rules:
    constants has `T` as its required level and its ceiling. In a mixed bound, record every explicit
    term with its own result and the implicit constants as estimated; the bound as a whole stays at `T`.
 3. A **violated** explicit inequality is `CONTRADICTED[constant]` or `CONTRADICTED[term]`
-   only when a violation is *shown* (the lower confidence limit exceeds the bound),
+   only when a violation is *shown* (the decision rule below),
    after the CONTRADICTED protocol (Step A2.5). Failing to certify the inequality is
    `PARTIAL[precision]`, never a contradiction. Check the strictness of the stated
    condition first: `c > m` and `c ≥ m` are different claims, and the test must be run at
@@ -52,6 +57,21 @@ inside a *pre-declared* tolerance band (equivalence logic). `FAIL` means the int
 entirely outside the band, or a violation is shown. Everything in between is `WARN`: the
 data cannot decide at this precision. A target inside the interval is *not* a pass,
 because low precision would then pass every wrong constant.
+
+The band belongs to ratios, exponents and reconciliations. An explicit inequality has none. Write it as
+$D\le0$: a bound from above gives $D=$ quantity $-$ bound, and a guarantee from below, such as coverage at least
+$0.95$, gives $D=0.95-$ coverage. Its simultaneous one-sided limits are compared with 0. A lower limit above 0 is
+a shown violation, however small the excess and also when it shrinks with $n$, because the theorem claims every
+admissible $n$.
+
+**A violation is confirmed before it counts.** The limits are normal ones with an estimated error. Over many cells
+they reach far into the tails, where the normal law fails for a skewed loss: with a 0/1 loss of mean 0.98, 2000
+replicates and 400 cells, some cell seems to violate a true bound in about 4 of 10 runs. So a violation or a
+difference that rests on estimated errors is checked in new runs: every cell that shows it by itself, or all the cells
+behind a mean or a fit that shows it. The checker lists them under `run_again` in its JSON report. Take new seeds, a
+number of replicates fixed in advance, $\alpha$ split over the comparisons that are repeated, and limits
+that suit the loss: exact binomial limits for a 0/1 loss, a replicate-level bootstrap-$t$ for a skewed one. This is
+done once. The new runs alone decide about these comparisons, and their result takes the place of the first one.
 
 ---
 
@@ -101,9 +121,15 @@ least one of the following per term.
 3. **Switch-off design.** Zero a nuisance, make noise vanish, use the oracle for the
    nuisance, or use the noiseless limit, so that all other terms are exactly or nearly
    zero. A cell where the stated value of a term is 0 counts for its inequality, the reconciliation
-   and the shares, and leaves the logarithmic fits. A cell whose measured value has no Monte Carlo error
-   (MCSE 0) counts for the inequalities too. It cannot enter a weighted fit: exclude it by `fit_min`, or the
-   fits of that term stay `NOT_CHECKED` and the exact values are compared directly.
+   and the shares, and leaves the logarithmic fits.
+
+   *Values without Monte Carlo error.* A value that is computed and not simulated, or an identity that holds in every
+   replicate, has MCSE 0. List such error columns in `true_zeros`. The value then counts everywhere: the inequalities
+   compare it as it is, and it enters the fits as if its relative error were 1% (a tenth of the ratio tolerance, if
+   that is smaller). The `fit` line gives the number of such cells and the range of their ratios. Replicates that only
+   happened to agree are something else, and the checker refuses their 0. A loss of $T_1(1+1000J)$ with
+   $P(J=1)=10^{-5}$ lies 1% above $T_1$ on average, yet 2000 replicates give exactly $T_1$ in 98 of 100 cells. Take
+   more replicates or an upper limit that covers what was not seen; a share of 0 or 1 is judged by its counts (4.5).
 4. **Multivariate exponent fit.** Vary all path variables on a factorial grid and fit
    `log(value) = a + Σ_j β_j log(p_j)`. Compare the vector `β̂` with the exponents the
    term claims, using a joint confidence region or per-coordinate intervals. This
@@ -132,6 +158,9 @@ For every cell, with a simultaneous level (the family-wise $\alpha$ split across
 - `PASS` if $\hat L + z\,\mathrm{MCSE} \le \mathrm{RHS}$;
 - `FAIL` only if $\hat L - z\,\mathrm{MCSE} > \mathrm{RHS}$, a violation shown;
 - `WARN` otherwise (not certified at this precision).
+
+The checker takes a bound from above. A guarantee from below for a probability enters as its complement (coverage at
+least $0.95$ is noncoverage at most $0.05$, 4.5); any other is compared by hand, as $D\le0$ (Section 1).
 
 When every term is exact (`analytic_exact`), RHS means $\text{factor}\cdot\mathrm{AGG}(\text{terms})$
 itself, not the RHS column. Otherwise the column stands for it, and its error belongs in these limits. Give
@@ -172,21 +201,34 @@ Two reconciliations are mandatory before any term is read:
   non-additive proxies (a cross term, for example) fail it and are measured as their own
   component.
 
+**An exact identity.** When the theorem gives the value itself, $\mathrm{LHS}=T_1+\dots+T_K$ at every $n$, an
+upper envelope cannot show it: it looks at one side only, and where the estimate has sampling error it seldom certifies
+a value that is equal to the bound. In a single cell it does so with probability $\alpha$ for a standard normal pivot,
+and with about $\alpha$ under the normal approximation. The comparison in 4.6 takes its place.
+
 ### 4.2 Per-term ratio and form (level TL)
 
 For term $T_k$ with an explicit constant, form $\rho_k = \text{measured}_k/\text{analytic}_k$ per
 cell, on the log scale with the analytic term's own error included (`analytic_mcse`) or
-declared exact (`analytic_exact`). An undeclared analytic error blocks a clean TL. Analytic error enters only the ratio regression (not the exponent regression), and `analytic_mcse` is treated as independent of the measured error. When both are simulated on the same replicates, give `log_ratio_mcse` instead, the replicate-level MCSE of $\log\rho_k$, and `diff_mcse` for the envelope.
+declared exact (`analytic_exact`). An undeclared analytic error blocks a clean TL. Analytic error enters only the ratio regression (not the exponent regression), and `analytic_mcse` is treated as independent of the measured error. When both are simulated on the same replicates, give `log_ratio_mcse` as well, the replicate-level MCSE of $\log\rho_k$, which then takes the place of the two separate errors, and `diff_mcse` for the envelope. A cell measured as 0 has no $\log\rho_k$: the column is not read there, and the inequality compares the difference, with the sum of the two errors as its error, so it needs `analytic_mcse`. The same holds where the stated value is 0 as well: a simulated 0 may be the value of a rare event that no replicate has met, and an exact one is declared in `true_zeros`.
 
 - **The term's own inequality** is checked at every cell, so every row of the file must satisfy the
   conditions of the theorem. A sum can stay below its bound while one component exceeds its term. An excess
   beyond Monte Carlo error fails an attained term as well, with no tolerance, whether one cell shows it or
-  only the mean ratio of all cells, those outside the fits included (the level is split between the two). A value that holds only up to
-  a factor $1+o(1)$ is no finite-sample constant: give the remainder its own term, or declare the constant
-  `implicit`.
+  only the mean ratio of all cells (the level is split between the two). In this mean all cells count equally, also
+  those outside the fits and those with exact values. Where the stated value is an estimate too, the ratio has a bias,
+  small in one cell and visible in the mean of many, which is taken off first. To second order it is $\rho_kv^2-c$,
+  where $u$ and $v$ are the errors of the measured and the stated value and $c$ is their covariance, all relative to
+  the stated value. Separate runs have $c=0$. In a joint simulation $2c=u^2/\rho_k+\rho_k(v^2-s^2)$, where $s$ is
+  `log_ratio_mcse`, and if `analytic_mcse` is not given, the largest possible bias $us+\rho_ks^2$ is taken. A value
+  that holds only up to a factor $1+o(1)$ is no finite-sample constant: give the remainder its own term, or declare
+  the constant `implicit`.
 - **Form**: regress $\log\rho_k$ on the centred log path variables. Each slope's interval must lie
   inside $\pm$ the slope tolerance (default 0.10). A drift means the term's dependence on that
-  variable is not the stated one. A path variable that is constant on the grid leaves the form in it
+  variable is not the stated one. A path variable that can be 0 or negative, such as a correlation, has no logarithm:
+  list it in `signed`, and the fits use its place on the grid, 0 at the lower end and 1 at the upper one. Its slope is
+  then the change of $\log\rho_k$ over the whole range. Such a variable has no power, so the term is independent of it
+  or has another form with a name (4.3). A path variable that is constant on the grid leaves the form in it
   untested, `NOT_CHECKED[grid]`, unless the anatomy says that the term does not depend on it and the
   specification lists it in `independent_of`.
 - **Level**: the intercept is the fitted ratio at the *centre of the grid*. It is not an
@@ -247,6 +289,9 @@ and use exact Clopper–Pearson limits at the simultaneous level:
 - `WARN` otherwise. $X=6$, $B=100$, $\delta=.05$ is a point estimate above $\delta$ with no
   evidence against the bound, so it is not a violation.
 
+A finite-sample coverage guarantee $P(\theta\in C)\ge1-\alpha$ is such a statement for the noncoverage, with
+$\delta=\alpha$.
+
 Set `inequality` to `probability` for such a theorem: level `E` then rests on this check alone. The
 statement puts no bound on the mean of the LHS, which can exceed $\mathrm{RHS}_\delta$ while the
 statement holds, so an envelope for the mean is needed only when the theorem states one as well (`both`).
@@ -259,10 +304,75 @@ Choose $B$ so that the upper limit can fall below $\delta$ at all. With $m$ cell
 level $\alpha$ the limit at $X=0$ is $1-(\alpha/m)^{1/B}$, so $\delta=0.01$ and $\alpha=0.05$ need at least
 $B=299$ for one cell, 528 for 10 cells and 757 for 100. Every exceedance raises these numbers.
 
-### 4.6 Interval and variance formulas
+### 4.6 Exact identities, interval and variance formulas
 
-The checker has no input for these formulas. Make the comparisons separately, with paired errors and a
+The checker does not decide these claims by itself. Make the comparisons below separately, with paired errors and a
 tolerance fixed in advance, and attach them before granting `TL`.
+
+**Exact identity**, $\mathrm{LHS}=T_1+\dots+T_K$ at every $n$. `TL-candidate` needs all of the following:
+
+1. *The split is exact.* Measure the total and its components in the same replicates, so that the components add up to
+   the total in each of them (`lhs_identity`). Where a component needs runs of its own, give `lhs_diff_mcse`; then
+   `reconcile.lhs` must pass, its list `exact_equality_rejected` must be empty, and the gap between the total and the
+   sum of the components is compared in 3 as well, since a gap common to all cells can be too small for each of them.
+   The tolerance is for bounds: in an identity, a difference that is shown means that a piece is missing, however small
+   it is.
+2. *Every check of every term holds.* Run the checker with the identity as the bound, every term `attained`, and no
+   `fit_min`. `reconcile.rhs`, `shares` and, for each term, `upper`, `analytic`, `fit`, `form`, `constant` and
+   `exponents` must be `PASS`, or `NOT_APPLICABLE` where the checker itself says so. `upper` also judges the mean of all
+   cells, so it can fail when no single cell shows an excess, and then the identity fails with it. Only the envelope
+   and the `match_level` built on it look at one side, and are left out.
+3. *No difference in either direction.* For the total and for each component, compute the ratio of the measured to the
+   stated value in each of the $m$ cells, with a two-sided interval on the log scale that includes the error of the
+   stated value where that is simulated too, and the mean of these ratios over all cells. A ratio to a simulated value
+   is freed of its bias first, as in 4.2, and in a joint simulation this needs `analytic_mcse`. The stated total is the
+   sum of the stated terms. Where the split is estimated, take in addition the gap of 1 divided by the stated total,
+   with the paired MCSE of the gap; it is compared with 0 and $[-r,r]$, where the ratios are compared with 1 and the
+   band. The weights of the mean are fixed before the run, equal ones for example. Weights from the MCSE of the same
+   runs are tied to the estimates, and with a skewed loss they pull the mean to one side. The cells and the means have
+   half of $\alpha$ each. For independent cells the normal limits use $z_{1-\alpha/(4mQ)}$ and $z_{1-\alpha/(4Q)}$,
+   where $Q$ is the number of quantities: the total, the $K$ components and the gap where there is one. With $K=1$ and
+   one estimate for both, the total is the component, and $Q=1$; two estimates and their gap make $Q=3$. A value
+   without Monte Carlo error (Section 3, item 3) is its own interval, and equal means equal up to rounding.
+   - Every interval contains 1, and in every cell it lies inside $[1/(1+r),\,1+r]$, the band of 4.2: no difference was
+     found on this grid.
+   - Some interval excludes 1, in a cell or for a mean: a difference is shown, also when the interval lies inside the
+     band. It goes to Step A2.5, where new runs confirm it (Section 1). No asymptotic error excuses a small $n$, because
+     an identity is two inequalities at every $n$.
+   - Otherwise the precision does not decide: `PARTIAL[precision]`. The band is for the pass. Without it, low precision
+     would pass.
+
+The ledger then says `reached_level: TL-candidate` and names the file of the comparison in 3.
+
+**Signed summands, and stated values of 0.** A covariance can be negative, and a total can be 0 (perfect negative
+correlation, a design without noise). The checker refuses a negative term, and 0 has neither a ratio nor a logarithm.
+The three requirements stay, on differences:
+
+- *Scale.* Fix a scale $S_i>0$ for every cell in advance: $\sum_k|T_k|$, or, where every summand is 0, a loss named
+  beforehand, for example $\sum_k|T_k|$ in a neighbouring cell or the risk of a trivial estimator.
+- *Split.* The total equals the sum of the components with their signs in every replicate, up to rounding. Otherwise the
+  gap between the two is one more quantity in the next comparison.
+- *Both directions.* Take $D=$ measured $-$ stated, with the MCSE of this difference, and the simultaneous intervals of
+  3 for $D/S_i$ in every cell and for its mean. They are compared with 0 in place of 1 and with $[-r,r]$ in place of
+  the band. A value without Monte Carlo error must agree up to rounding.
+- *Terms.* A summand whose stated and measured values are nonzero and keep one sign goes through the checker by itself,
+  in absolute value: one `attained` term, measured by the same column as the LHS. This gives its `upper`, `analytic`,
+  `fit`, `form`, `constant` and `exponents`. In the variance $(1+1+2\rho)/n$ of a sum of two estimates these are the
+  first two summands, on the whole grid, with $\rho$ in `signed` and in `independent_of`. Where a summand changes its
+  sign or vanishes, the comparison above stands in for `upper` and `constant`, and two regressions for the fits: the log
+  of its magnitude on the arms where it keeps one sign, which gives the exponents, and over all cells $D/S_i$ on the centred path variables, in logs or on another scale
+  that is named beforehand and defined at every cell ($\rho$ itself for a correlation). The interval of every slope has
+  to lie inside its tolerance, as in 4.2 and 4.3.
+- *Shares.* Judge $|T_k|/\sum_j|T_j|$ as in 4.4, over the cells where a summand is not 0. On a grid without such a cell
+  there is no share, no form and no exponent, and the comparison of every value with 0 stands in for them.
+- *Record.* A check without a logarithm or a share is entered as `NOT_APPLICABLE` with its reason (`stated value 0 in
+  cells 3-5`, `changes sign in rho`) and the comparison that stands in for it. This entry comes before the level: without
+  such a comparison the check is `NOT_CHECKED`, and `TL` is not reached.
+
+**Interval and variance formulas.** The parts of the formula take the place of the terms: the summands of a variance
+formula, on the variance scale and with their signs; the standard error, the critical value and any bias correction of an
+interval. A formula that holds at every $n$ is an exact identity and is read as one. For an asymptotic one the
+tolerance holds at the largest sizes along the path, and the departure at the small ones is reported.
 
 Bring both sides to one scale first. A variance formula $v(n,\cdot)$ is compared as $\sqrt v$ with the
 empirical SD of the estimator (EmpSE vs ModSE), per cell, with MCSE on both. A Wald half-width
@@ -284,7 +394,8 @@ whether the upper bound's rate and the lower bound's rate can meet; (ii) show th
 matching upper bound is attained there. Both are evidence about the upper bound's sharpness
 and stay `HYPOTHESIS-ONLY` for the lower bound. A pass on a lower-bound claim comes from the
 analytic proof, and the claim is `PARTIAL[identification-mismatch]` in this ledger until it is
-cited to one.
+cited to one. A guarantee from below for the procedure itself (its coverage, its power against a stated
+alternative) is another kind of claim: a simulation tests it, as $D\le0$ (Section 1).
 
 ---
 
@@ -330,15 +441,16 @@ constants: explicit [checked at k cells / not checked], implicit [estimated C_k 
 State rules are in Section 1. `bound_terms_check.py` produces the numbers for these lines
 and a mechanical `match_level` check (`E` or `TL-candidate`, with one of these labels per term; trend
 level `T` is assessed by Step 1C); it does not assign the state. A state is a judgment on all adequacy dimensions, and
-the script decides only the mechanical checks. Exit code 3 means no check failed but the
-required level was not reached.
+the script decides only the mechanical checks. The ledger says `TL` in place of `TL-candidate` once the review of
+Section 7 is closed and the comparisons of 4.6 are attached where they apply. Exit code 3 means no check failed but
+the required level was not reached.
 
 ---
 
 ## 7. Codex gate
 
 Term-level claims involve rates, constants and quantifiers, so the medium review in
-`CODEX_PROTOCOL.md` applies: the anatomy table, the choice of isolating device, and every
+`codex-protocol.md` applies: the anatomy table, the choice of isolating device, and every
 `CONTRADICTED[term|constant]` go to Codex before the verdict is written. Codex is an
 adversarial reviewer here, not a verifier. Record ACCEPT, PUSH BACK or CLARIFY.
 
@@ -354,6 +466,10 @@ adversarial reviewer here, not a verifier. Record ACCEPT, PUSH BACK or CLARIFY.
   is no joint control across diagnostics, terms, or the drift and exponent families.
 - `analytic_mcse` is treated as independent of the measured error. `log_ratio_mcse` is taken as given,
   covariance included.
+- The limits of a single cell are normal ones. For a loss with a long left tail they show too many violations (Section 1).
+  For a loss with a long right tail the upper limits are too low: confirm a narrow pass with a replicate-level bootstrap.
+- The mean ratio of all cells in the `upper` check of an attained term weights them equally. One cell with a large error
+  then hides a small common excess, so plan replicates that give relative errors of similar size.
 - `max` aggregation needs the user's own bootstrap of the LHS difference.
 - The growth check of an upper term fits one line in the log path variables, and one per arm (or per pair
   of neighbouring cells) where that does not fit. Monte Carlo errors of 10% or more can hide the lack of fit,

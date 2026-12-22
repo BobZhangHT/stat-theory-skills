@@ -47,18 +47,36 @@ PKG_B = PKG.format(ledger="""- O1 [uniform deviation on good event] — CLOSED-L
   - reuse-id: SI-1
 - O2 [rate] — CLOSED-LOCAL. Closed at: step 4.""")
 
-HEADER = ("| ID | Kind | Statement | Sources | Consumers | Disposition | Reason | Lock site | Location |\n"
-          "|---|---|---|---|---|---|---|---|---|\n")
+HEADER = ("| ID | Kind | Statement | Sources | Consumers | Disposition | Reason | Lock site | Reference | Location |\n"
+          + "|---" * 10 + "|\n")
+BERNSTEIN, HOEFFDING = "paper:merlevede2009#thm1", "paper:hoeffding1963#thm2"
 ROW_KR = ("| KR-1 | known-result | Bernstein for beta-mixing | PROOF_PACKAGE_thm2.md#O1 | Thm 2 "
-          "| REPROVE_ATTRIBUTED | | supp:bernstein | Supplement S.2 |\n")
+          f"| REPROVE_ATTRIBUTED | | supp:bernstein | {BERNSTEIN} | Supplement S.2 |\n")
 ROW_SI = ("| SI-1 | shared-intermediate | uniform deviation | PROOF_PACKAGE_thm2.md#O2, "
-          "repairs/I-03/proof_package.md#O1 | Thm 2, Thm 3 | EXTRACT | | | Supplement Lemma S.4 |\n")
+          "repairs/I-03/proof_package.md#O1 | Thm 2, Thm 3 | EXTRACT | | | | Supplement Lemma S.4 |\n")
+RELATION = "variant; PROOF_PACKAGE_thm2.md#O1"
+FORM = "form: bounded independent summands, constant 2"
 
-LOCK = """| Citation site | Reference | Citation purpose | Verification level at decision |
-|---|---|---|---|
-| supp:bernstein | merlevede2009 | attribution | source_checked |
-| thm3:hoeffding | hoeffding1963 | load_bearing | independently_checked |
-"""
+
+def bare(text):
+    """The same Markdown without the pipes at the two ends of its lines, which are optional."""
+    return "".join(line.strip("|\n ") + "\n" for line in text.splitlines())
+
+
+def lock_row(site, reference, purpose, level="source_checked", bridge="n/a"):
+    return f"| {site} | {reference} | {purpose} | anchor | direct_anchor | published | sha256:a | {level} | {bridge} | 2026-12-01 |\n"
+
+
+LOCK_HEAD = ("| Citation site | Reference | Citation purpose | Role in literature | Role relative to current paper "
+             "| Source version at decision | Entry hash at decision | Verification level at decision "
+             "| Axis or lineage bridge recorded | Decision date |\n" + "|---" * 10 + "|\n")
+LOCK = (LOCK_HEAD + lock_row("supp:bernstein", BERNSTEIN, "attribution", bridge=RELATION)
+        + lock_row("thm3:hoeffding", HOEFFDING, "load_bearing", "independently_checked"))
+
+
+def imported(site="supp:hoeff-tool", ref=HOEFFDING):
+    """The register row KR-1 as an import of that reference."""
+    return ROW_KR.replace("REPROVE_ATTRIBUTED", "IMPORT").replace("supp:bernstein", site).replace(BERNSTEIN, ref)
 
 
 FOLLOW = """
@@ -122,8 +140,8 @@ class GoodRegisterTest(unittest.TestCase):
 
 
 class RegisterFormTest(unittest.TestCase):
-    def _fails(self, rows, stage="draft"):
-        p = Project(rows=rows)
+    def _fails(self, rows, stage="draft", **files):
+        p = Project(rows=rows, **files)
         try:
             return ids(p.check(stage)[0], "FAIL")
         finally:
@@ -151,27 +169,154 @@ class RegisterFormTest(unittest.TestCase):
         self.assertIn("lock_site_missing", self._fails(ROW_KR.replace("supp:bernstein", "") + ROW_SI))
 
     def test_import_may_rest_on_a_standard_tool(self):
-        lock = LOCK + "| supp:hoeff-tool | hoeffding1963 | standard_tool | source_checked |\n"
-        p = Project(rows=ROW_KR.replace("REPROVE_ATTRIBUTED", "IMPORT").replace("supp:bernstein", "supp:hoeff-tool")
-                    + ROW_SI, lock=lock)
+        lock = LOCK + lock_row("supp:hoeff-tool", HOEFFDING, "standard_tool", bridge=FORM)
+        p = Project(rows=imported() + ROW_SI, lock=lock)
         try:
             self.assertEqual(ids(p.check()[0], "FAIL"), [])
         finally:
             p.close()
-        both = lock + "| supp:hoeff-tool | hoeffding1963 | load_bearing | independently_checked |\n"
-        p = Project(rows=ROW_KR.replace("REPROVE_ATTRIBUTED", "IMPORT").replace("supp:bernstein", "supp:hoeff-tool")
-                    + ROW_SI, lock=both)
+        both = lock + lock_row("supp:hoeff-tool", HOEFFDING, "load_bearing", "independently_checked")
+        p = Project(rows=imported() + ROW_SI, lock=both)
         try:
-            self.assertIn("lock_purpose_ambiguous", ids(p.check()[0], "WARN"))
+            self.assertEqual(ids(p.check()[0]), ["lock_purpose_ambiguous"])
         finally:
             p.close()
 
+    def test_a_proof_rests_on_a_row_that_was_verified_for_it(self):
+        """A standard tool has no floor in the lint before sign-off, so this gate has to ask for it."""
+        for purpose, level, bridge in (("standard_tool", "unverified_extract", FORM),
+                                       ("standard_tool", "source_checked", "n/a"),
+                                       ("standard_tool", "source_checked", "see above"),
+                                       ("standard_tool", "source_checked", "form: -"),
+                                       ("standard_tool", "source_checked", "form: <constants, dimension, dependence>"),
+                                       ("load_bearing", "source_checked", "n/a")):
+            with self.subTest(purpose=purpose, level=level, bridge=bridge):
+                lock = LOCK + lock_row("supp:hoeff-tool", HOEFFDING, purpose, level, bridge)
+                self.assertEqual(self._fails(imported() + ROW_SI, lock=lock), ["lock_row_not_ready"])
+                self.assertEqual(self._fails(imported() + ROW_SI, lock=lock, stage="plan"), [])
+        for bridge in ("n/a", "verified", "variant", "PROOF_PACKAGE_thm2.md#O1", "not a variant; PROOF_PACKAGE_thm2.md#O1"):
+            with self.subTest(bridge=bridge):
+                self.assertEqual(self._fails(ROW_KR + ROW_SI, lock=LOCK.replace(RELATION, bridge)), ["lock_row_not_ready"])
+
+    def test_the_mark_of_what_is_open_keeps_a_proof_from_the_row(self):
+        """TBD in the bridge column, for every purpose that a proof can rest on: work left at the plan, a FAIL at the draft."""
+        for purpose, level, bridge in (("standard_tool", "source_checked", "form: independent summands, constants TBD"),
+                                       ("standard_tool", "source_checked", "form: independent summands; constants: TBD"),
+                                       ("load_bearing", "independently_checked", "Lemma A.4 covers dependence, TBD for mixing"),
+                                       ("load_bearing", "independently_checked", "form: Hoeffding, constants TBD")):
+            lock = LOCK + lock_row("supp:hoeff-tool", HOEFFDING, purpose, level, bridge)
+            for text, want in ((lock, ["lock_row_not_ready"]), (lock.replace("TBD", "as in the source"), [])):
+                with self.subTest(purpose=purpose, bridge=bridge, want=want):
+                    self.assertEqual(self._fails(imported() + ROW_SI, lock=text), want)
+                    self.assertEqual(self._fails(imported() + ROW_SI, "plan", lock=text), [])
+        self.assertEqual(self._fails(ROW_KR + ROW_SI, lock=LOCK.replace(RELATION, RELATION + "; constants TBD")), ["lock_row_not_ready"])
+
+    def test_the_credit_is_for_the_obligation_of_the_decision(self):
+        """O2 is the shared step of the same package, and O1 of another package another result."""
+        for other, more in (("PROOF_PACKAGE_thm2.md#O2", []), ("repairs/I-03/proof_package.md#O1", []),
+                            ("PROOF_PACKAGE_thm2.md#O1, #O2", ["lock_row_not_ready"]),
+                            ("PROOF_PACKAGE_thm2.md#O1 only", ["lock_row_not_ready"])):          # written in another way
+            for stage in ("plan", "draft"):
+                with self.subTest(other=other, stage=stage):
+                    self.assertEqual(self._fails(ROW_KR + ROW_SI, stage, lock=LOCK.replace(RELATION, "variant; " + other)),
+                                     ["lock_obligation_mismatch"] + (more if stage == "draft" else []))
+        for same in ("`exact`; `./PROOF_PACKAGE_thm2.md#O1`", "read in full; relation: special case; PROOF_PACKAGE_thm2.md#O1"):
+            with self.subTest(same=same):
+                self.assertEqual(self._fails(ROW_KR + ROW_SI, lock=LOCK.replace(RELATION, same)), [])
+
+    def test_two_folders_may_hold_packages_of_the_same_name(self):
+        """The paths differ before a space only."""
+        def moved(text):
+            return text.replace("PROOF_PACKAGE_thm2.md", "First revision/proof_package.md").replace("repairs/I-03", "Second revision")
+        for folder, want in (("First revision", []), ("Second revision", ["lock_obligation_mismatch"])):
+            p = Project(rows=moved(ROW_KR + ROW_SI), lock=LOCK.replace(RELATION, f"variant; {folder}/proof_package.md#O1"))
+            try:
+                (p.root / "First revision").mkdir()
+                (p.root / "PROOF_PACKAGE_thm2.md").rename(p.root / "First revision" / "proof_package.md")
+                (p.root / "repairs" / "I-03").rename(p.root / "Second revision")
+                for stage in ("plan", "draft"):
+                    with self.subTest(folder=folder, stage=stage):
+                        self.assertEqual(ids(p.check(stage)[0], "FAIL"), want)
+            finally:
+                p.close()
+
+    def test_sources_are_read_in_one_way(self):
+        """The packages are loaded from the same entries that a credit is compared with. A path with a semicolon falls
+        into two entries, and the first one names no obligation."""
+        self.assertEqual(self._fails(ROW_KR + ROW_SI.replace("O2, ", "O2; ")), [])
+        for path in ("First; revision/PROOF_PACKAGE_thm2.md", "First, revision/PROOF_PACKAGE_thm2.md"):
+            with self.subTest(path=path):
+                self.assertIn("source_malformed", self._fails(ROW_KR.replace("PROOF_PACKAGE_thm2.md", path) + ROW_SI))
+
+    def test_a_word_that_says_nothing_fills_no_cell(self):
+        self.assertIn("location_missing", self._fails(ROW_KR + ROW_SI.replace("Supplement Lemma S.4", "TBD")))
+        self.assertIn("lock_site_missing", self._fails(ROW_KR.replace("supp:bernstein", "___") + ROW_SI))
+
+    def test_a_paper_without_a_result_credits_nothing(self):
+        for ref, want in (("paper:merlevede2009", "lock_row_not_ready"), ("paper:merlevede2009#", "lock_unreadable"),
+                          ("paper:merlevede2009#TBD", "lock_unreadable"), ("paper:<bibkey>#<result_id>", "lock_unreadable"),
+                          ("paper:merlevede2009#___", "lock_unreadable"), ("paper:merlevede2009#TBD/TBA", "lock_unreadable")):
+            with self.subTest(ref=ref):
+                self.assertIn(want, self._fails(ROW_KR.replace(BERNSTEIN, ref) + ROW_SI, lock=LOCK.replace(BERNSTEIN, ref)))
+
     def test_lock_cross_check(self):
         self.assertIn("lock_site_absent", self._fails(ROW_KR.replace("supp:bernstein", "supp:other") + ROW_SI))
-        imp = ROW_KR.replace("REPROVE_ATTRIBUTED", "IMPORT")
-        self.assertIn("lock_purpose_mismatch", self._fails(imp + ROW_SI))
-        ok = imp.replace("supp:bernstein", "thm3:hoeffding")
-        self.assertNotIn("lock_purpose_mismatch", self._fails(ok + ROW_SI))
+        self.assertIn("lock_purpose_mismatch", self._fails(imported("supp:bernstein", BERNSTEIN) + ROW_SI))
+        self.assertEqual(self._fails(imported("thm3:hoeffding") + ROW_SI), [])
+
+    def test_another_paper_at_the_same_site_does_not_stand_in(self):
+        """The credited paper was retired and another one stands at the site for the same purpose."""
+        lock = (LOCK + lock_row("supp:bernstein", BERNSTEIN, "none", bridge="replaces: attribution")
+                + lock_row("supp:bernstein", "paper:other2020#r", "attribution", bridge=RELATION))
+        for stage in ("plan", "draft"):
+            self.assertEqual(self._fails(ROW_KR + ROW_SI, stage, lock=lock), ["lock_reference_mismatch"])
+        self.assertEqual(self._fails(ROW_KR.replace(BERNSTEIN, "paper:other2020#r") + ROW_SI, lock=lock), [])
+
+    def test_the_register_names_the_reference_before_drafting(self):
+        blank = ROW_KR.replace(BERNSTEIN, "")
+        self.assertEqual(self._fails(blank + ROW_SI), ["lock_reference_missing"])
+        self.assertEqual(self._fails(blank + ROW_SI, stage="plan"), [])
+        # A register written before the column existed can be planned but not drafted from.
+        p = Project()
+        try:
+            text = p.register.read_text(encoding="utf-8").replace(" Reference |", "", 1).replace("|---" * 10, "|---" * 9, 1)
+            text = text.replace(f" {BERNSTEIN} |", "").replace("| EXTRACT | | | |", "| EXTRACT | | |")
+            p.register.write_text(text, encoding="utf-8")
+            self.assertEqual(ids(p.check("plan")[0], "FAIL"), [])
+            self.assertEqual(ids(p.check("draft")[0], "FAIL"), ["lock_reference_missing"])
+        finally:
+            p.close()
+
+    def test_only_a_row_in_force_supports_a_decision(self):
+        """The lock is append-only: a retired row stays in it and says nothing about the paper any more."""
+        gone = LOCK + lock_row("supp:bernstein", BERNSTEIN, "none", bridge="citation removed; replaces: attribution")
+        changed = LOCK + lock_row("supp:bernstein", BERNSTEIN, "load_bearing", bridge="replaces: attribution")
+        for stage in ("plan", "draft"):
+            for lock, want in ((gone, "lock_site_absent"), (changed, "lock_purpose_mismatch")):
+                with self.subTest(stage=stage, want=want):
+                    p = Project(lock=lock)
+                    try:
+                        found = p.check(stage)[0]
+                        self.assertEqual(ids(found, "FAIL"), [want])
+                    finally:
+                        p.close()
+        again = gone + lock_row("supp:bernstein", BERNSTEIN, "attribution", "independently_checked", RELATION)
+        self.assertEqual(self._fails(ROW_KR + ROW_SI, lock=again), [])
+
+    def test_a_lock_that_cannot_be_read_is_reported(self):
+        short = "| supp:other | paper:x2009#thm1 | attribution |\n"
+        four = ("| Citation site | Reference | Citation purpose | Verification level at decision |\n|---|---|---|---|\n"
+                "| supp:bernstein | paper:merlevede2009#thm1 | attribution | source_checked |\n")
+        gone = {"purpose": "none", "bridge": "replaces: attribution"}
+        self.assertEqual(self._fails(ROW_KR + ROW_SI, lock=bare(LOCK)), [])
+        for lock in (LOCK + short, four, "All citations were checked.\n", LOCK + "<!-- open\n",
+                     bare(LOCK + lock_row("supp:bernstein", "", **gone)),
+                     LOCK + lock_row("supp:bernstein", "", **gone),
+                     LOCK + lock_row("supp:bernstein", BERNSTEIN, "none"),
+                     LOCK + lock_row("supp:bernstein", BERNSTEIN.replace("thm1", "th\ufffd1"), **gone),
+                     LOCK + lock_row("supp:other", "", "attribution", bridge=RELATION)):
+            with self.subTest(lock=lock[-60:]):
+                self.assertIn("lock_unreadable", self._fails(ROW_KR + ROW_SI, lock=lock))
 
 
 class CodexReviewFixesTest(unittest.TestCase):

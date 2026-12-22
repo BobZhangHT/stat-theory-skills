@@ -116,20 +116,23 @@ Designs and runs reproducible simulations to top-stat-journal standards
 - **Coverage verification**: empirical coverage of CIs vs nominal level
 - **Reproducibility**: deterministic seeds, parallel execution, versioned dependencies
 - **Publication-grade figures** (stat-journal conventions, NOT Nature defaults):
-  - **NO titles** on plots — all content goes in LaTeX `\caption{}`
+  - **NO titles** on plots; the LaTeX `\caption{}` names content, panels, units and
+    uncertainty, and the reading goes into the paragraph that cites the figure
   - Concise axis labels, no jargon
   - Legend placement verified for non-overlap with data
   - Color-blind safe palettes (Okabe-Ito for lines, viridis/cividis for heatmaps)
   - PDF/EPS export with embedded fonts; no raster for line plots
   - Pre-export checklist enforced
 - **Theory ↔ simulation reconciliation**:
-  - Confirmed predictions → tagged for paper
+  - Predictions supported on the grid → tagged for paper
   - Discrepancies → feedback to `/theory-sharpen` (relax) or `/proof-writer` (strengthen)
-  - Drop-in `SIMULATION_SECTION.tex` for the paper
+  - `SIMULATION_SECTION.tex`, ordered by the questions of the paper; checks its argument does
+    not lean on go to the supplement
 
-Both modes score against the same five **adequacy dimensions** — truth source,
-selection discipline, tuning protocol, computational adequacy, reuse legitimacy — so a
-simulation this skill *designs* meets the bar it *audits* against. Coverage is not
+Both modes score against the same **adequacy dimensions** — truth source, selection
+discipline, tuning protocol, computational adequacy; reuse legitimacy where runs are
+reused; bound fidelity where the claim is a bound — so a simulation this skill *designs*
+meets the bar it *audits* against. Coverage is not
 credibility: a claim covered by an experiment that cannot identify it is `PARTIAL`,
 never `YES`.
 
@@ -189,8 +192,9 @@ not certify correctness it cannot actually check.
 |---|---|---|
 | `proof_index.py` | Theorem inventory over the main file, the supplement and every input file; the proof of each result, credited only on stated evidence (`tex_theorems.py`, `proof_attribution.py`); `\ref` dependency DAG, topological check order, cycle detection, cross-file reference leaks | 1 on structural failure |
 | `proof_gap_scan.py` | Obligation Ledger closure: a finished status without a proof, `BLOCKED` under a provable status, missing closure fields, undefined bridge IDs, blank verification checks; malformed `attribution-candidate` / `reuse-id` metadata as WARN | 1 on structural incompleteness |
-| `theory_polish_check.py` | Theory check in two modes. Draft (`--after-main` alone, for `stat-paper-write`): every appendix/supplement unit used by the main line or in a section the main text names, every section pointed to, style signals. Polish (with `--before-*`, for `stat-theory-polish`): also the theory text must not grow, and no labeled result or proof is lost (renames, relocations and replacements via `POLISH_MAP.json`, each replacement by a proved label, a whitelisted schema, or a lock citation with a usable Reference; the last two also need a locally closed package obligation; one action per source; `folds` for a lemma absorbed by its one consumer, `unrestated` for a dropped copy of a main-text statement); changed statements, dependencies and counted scope flagged for review; a result word that names the wrong kind before `\ref`. Both modes count formal results, list single-use ones and check that main proofs come first; a separate supplement may title a proof "Proof of Theorem 1 of the main paper" (needs the main `.aux`). Structure checks live in `theory_polish_structure.py` | 1 on a side branch, an unpointed section, growth, a lost result or proof, unbacked replacement, fold or dropped restatement, or wrong reference kind |
-| `proof_architecture_check.py` | `PROOF_ARCHITECTURE.md` against the proof packages: every re-proved known result is cited or credited (`IMPORT` / `REPROVE_ATTRIBUTED`), every shared step is `EXTRACT`ed or kept `INLINE` with a reason, sources and lock sites agree; `--stage draft` forbids undecided rows | 1 on a mechanical disagreement |
+| `theory_polish_check.py` | Theory check in two modes. Draft (`--after-main` alone, for `stat-paper-write`): every appendix/supplement unit used by the main line or in a section the main text names, every section pointed to, style signals. Polish (with `--before-*`, for `stat-theory-polish`): also the theory text must not grow, and no labeled result or proof is lost (renames, relocations and replacements via `POLISH_MAP.json`, each replacement by a proved label, a whitelisted schema, or a lock citation in force, with a usable Reference and at the level a proof needs; the last two also need a locally closed package obligation; one action per source; `folds` for a lemma absorbed by its one consumer, `unrestated` for a dropped copy of a main-text statement); changed statements, dependencies and counted scope flagged for review; a result word that names the wrong kind before `\ref`. Both modes count formal results, list single-use ones and check that main proofs come first; a separate supplement may title a proof "Proof of Theorem 1 of the main paper" (needs the main `.aux`). Structure checks live in `theory_polish_structure.py` | 1 on a side branch, an unpointed section, growth, a lost result or proof, unbacked replacement, fold or dropped restatement, or wrong reference kind |
+| `proof_architecture_check.py` | `PROOF_ARCHITECTURE.md` against the proof packages: every re-proved known result is cited or credited (`IMPORT` / `REPROVE_ATTRIBUTED`), every shared step is `EXTRACT`ed or kept `INLINE` with a reason, sources and lock sites agree, and the lock row is in force for the source that the column `Reference` names, a credit for an obligation listed under Sources; `--stage draft` forbids undecided rows, and lock rows below the level or without the bridge entry that a proof needs | 1 on a mechanical disagreement or a lock that cannot be read |
+| `citation_lock.py` | Library, the same file in both repositories: reads the table of `cited_results.lock.md` and says which rows are in force and what a row still lacks to stand in for a proof, for the two checks above and for `cache_queue_lint.py` in stat-writing-skills | — |
 | `simulation_ledger_check.py` | Claim Evidence Ledger: approved state vocabulary, one row per claim, DESIGN covers every adequacy dimension, no `CONTRADICTED` without triage; plus `--self-lint` for the skill file | 1 on hard assertion failure |
 | `skill_lint.py` | Every file reference in a `SKILL.md` resolves in the **installed** layout; no control characters | 1 on unresolvable reference |
 | `proofaudit_cli.py` | The audit workspace behind `/proofcheck`: frozen statements, one record per result, reviewer calls, verdicts derived from the records, export. Commands and exit codes: `proof-audit-schema.md`, section 11 | 1 gate refused, 2 usage, 3 sources changed |

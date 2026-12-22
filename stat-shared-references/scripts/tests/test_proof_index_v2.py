@@ -414,6 +414,18 @@ class S11Encoding(unittest.TestCase):
         self.assertIn("lem:s1", by_label(d)["thm:main"]["depends_on"])
 
 
+    def test_the_lines_left_out_of_a_proof_across_files(self):
+        head = "\\begin{theorem}\\label{t}True.\\end{theorem}\n\\section{Proof of Theorem~\\ref{t}}\n"
+        with tempfile.TemporaryDirectory() as td:
+            write(Path(td) / "rest.tex", "By independence the variance is one.\n\nThis is sharp.\n")
+            main = write(Path(td) / "main.tex", head + "\\begin{proof}\nBy symmetry.\n\\end{proof}\nThe sum is centred.\n"
+                         "\\input{rest}\nHence $B$ holds.\n\\begin{lemma}Small.\\end{lemma}\n\\begin{proof}Clear.\\end{proof}\n"
+                         "The rate is known.\n")
+            _rc, d = run(main)
+        one, = findings(d, "proof_end_unclear")
+        self.assertIn("Left out: main.tex:6, rest.tex:1-3, main.tex:8, main.tex:11 (", one["message"])
+
+
 class ExitCodesAndConsole(unittest.TestCase):
     def test_exit_codes(self):
         self.assertEqual(run(FIX / "b" / "paper.tex")[0], 0)
@@ -432,9 +444,9 @@ class ExitCodesAndConsole(unittest.TestCase):
 
 class S13Digest(unittest.TestCase):
     def test_version_and_digest_shape(self):
-        self.assertEqual(pi.SCRIPT_VERSION, "1.3.0")
+        self.assertEqual(pi.SCRIPT_VERSION, "1.4.0")
         rc, d = run(FIX / "b" / "paper.tex")
-        self.assertEqual(d["provenance"]["script_version"], "1.3.0")
+        self.assertEqual(d["provenance"]["script_version"], "1.4.0")
         self.assertRegex(d["provenance"]["rules_digest"], r"^[0-9a-f]{16}$")
 
     def _digest_of_copy(self, td: Path, newline: bytes, tweak: bool = False) -> str:

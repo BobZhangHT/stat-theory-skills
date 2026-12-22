@@ -18,12 +18,18 @@ Finding tiers
         malformed / names a missing package or obligation / appears in two rows,
         an attribution-candidate owned by a non-known-result row, a package
         `reuse-id` that names no row, a non-shared-intermediate row, or a row
-        whose Sources omit that obligation; with --lock, a Lock site absent
-        from the lock or carrying the wrong purpose. A duplicated ID's
-        references are not checked until the ID is unique.
+        whose Sources omit that obligation; with --lock, a Lock site without
+        a row in force in the lock (citation_lock.py: superseded and retired
+        rows are history), with the wrong purpose, with another Reference or
+        crediting an obligation that is not among the row's Sources, and a row
+        or table of the lock that cannot be read. A duplicated ID's references
+        are not checked until the ID is unique.
         --stage draft only: PENDING rows, rows without Sources, a missing
         Location, an attribution-candidate no row resolves, malformed
-        attribution metadata.
+        attribution metadata; IMPORT/REPROVE_ATTRIBUTED without the Reference
+        of its lock row; with --lock, that row below the level that a proof
+        needs, for a paper without a result, or without `form: ...` (a tool)
+        or the relation and the obligation (a credit) in its bridge column.
         Follow-through (consequence pass): Main Results table (ID MR-n | Main
         result | Planned role | TeX label) and Result Follow-Through table
         (Result | Kind | Claim | Disposition | Reason | Location). Always FAIL:
@@ -57,16 +63,18 @@ import os
 import re
 import sys
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Optional
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import citation_lock  # noqa: E402  (the reader of the lock, shared with cache_queue_lint.py)
 import proof_architecture_check_rules as rules  # noqa: E402
 import proof_gap_scan as pgs  # noqa: E402
 
-SCRIPT_VERSION = "1.2.0"
+SCRIPT_VERSION = "1.3.0"
 
 _ID_RE = re.compile(rules.ID_RE)
 _SOURCE_RE = re.compile(rules.SOURCE_RE)
@@ -94,8 +102,7 @@ def _cell(s: str) -> str:
     return s.strip().strip("`").strip()
 
 
-def _empty(s: str) -> bool:
-    return _cell(s).lower() in rules.EMPTY_CELLS
+_empty = citation_lock.is_empty
 
 
 def _split_row(line: str) -> list:
@@ -187,15 +194,45 @@ def load_package(path: Path) -> dict:
     return {o.oid: o for o in obligations}
 
 
-def parse_lock(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8-sig", errors="replace")
-    rows, _, _ = parse_table(text, ["citation site", "citation purpose"])
-    out: dict = {}
-    for r in rows or []:
-        site = _cell(r.cells.get("citation site", ""))
-        if site:
-            out.setdefault(site, set()).add(_cell(r.cells.get("citation purpose", "")))
-    return out
+def parse_lock(path: Path) -> tuple:
+    """(site -> its rows in force, none for a site whose rows are all retired; what cannot be read)."""
+    rows, problems = citation_lock.read(path)
+    out: dict = {r["site"]: [] for r in rows}
+    for r in citation_lock.in_force(rows):
+        out[r["site"]].append(r)
+    return out, problems
+
+
+def check_lock_row(rid: str, disp: str, site: str, ref: str, sources: set, lock_sites: dict, fail, draft_only, warn) -> None:
+    """The lock row on which the decision disp rests: in force at the site, for one of its purposes and, once the register
+    names the reference, for that one. A credit is for obligations among the sources of the decision."""
+    here, want = lock_sites.get(site), rules.LOCK_PURPOSE[disp]
+    if not here:
+        fail("lock_site_absent", f"{rid}: Lock site {site!r} " + (
+            "has no row in force in the lock file: its rows were retired by 'replaces:'. Record the decision that holds now."
+            if site in lock_sites else "is not in the lock file."))
+        return
+    rows = [r for r in here if r["purpose"] in want]
+    if not rows:
+        fail("lock_purpose_mismatch", f"{rid}: Lock site {site!r} has purpose {sorted({r['purpose'] for r in here})}, "
+             f"but {disp} requires one of {sorted(want)}.")
+        return
+    mine = rows if _empty(ref) else [r for r in rows if r["reference"] == ref]
+    if not mine:
+        fail("lock_reference_mismatch", f"{rid}: Lock site {site!r} has no row in force for {ref!r}, only for "
+             f"{sorted({r['reference'] for r in rows})}. Compare the source with the package before changing either.")
+        return
+    purposes = sorted({r["purpose"] for r in mine})
+    if len(purposes) > 1:
+        warn("lock_purpose_ambiguous", f"{rid}: Lock site {site!r} carries {purposes}; record which one this use invokes, "
+             "since the verification floor differs.")
+    for r in mine:
+        others = citation_lock.obligations(r["bridge"]) - sources if r["purpose"] == "attribution" and sources else set()
+        if others:
+            fail("lock_obligation_mismatch", f"{rid}: the lock row of {site!r} credits {', '.join(sorted(others))}, but the "
+                 f"Sources of this decision are {', '.join(sorted(sources))}. Write the obligation as it stands there.")
+        for gap in citation_lock.proof_gaps(r):
+            draft_only("lock_row_not_ready", f"{rid}: the {r['purpose']} row of Lock site {site!r} for {r['reference']}: {gap}.")
 
 
 def check_follow_through(text: str, fail, draft_only) -> None:
@@ -286,7 +323,9 @@ def run_check(register: Path, stage: str, packages_root: Optional[Path] = None,
     root = (packages_root or reg_dir).resolve()
     pkg_paths = discover_packages(root)
     packages = {_key(p): (p, load_package(p)) for p in pkg_paths}
-    lock_sites = parse_lock(lock) if lock else None
+    lock_sites, unread = parse_lock(lock) if lock else (None, [])
+    for problem in unread:
+        fail("lock_unreadable", f"{lock.name}, {problem}. Its rows cannot be relied on until this is corrected.")
 
     ids_seen = [_cell(r.cells.get("id", "")) for r in rows]
     duplicates = {i for i in ids_seen if i and ids_seen.count(i) > 1}
@@ -315,22 +354,17 @@ def run_check(register: Path, stage: str, packages_root: Optional[Path] = None,
         if disp in rules.REASON_REQUIRED and _empty(c["reason"]):
             fail("reason_missing", f"{rid}: {disp} needs a Reason.", **where)
         if disp in rules.LOCK_PURPOSE:
-            site = c["lock site"]
+            site, ref = c["lock site"], c.get(rules.REFERENCE_COLUMN, "")
             if _empty(site):
                 fail("lock_site_missing", f"{rid}: {disp} needs a Lock site in cited_results.lock.md.", **where)
-            elif lock_sites is not None:
-                want = rules.LOCK_PURPOSE[disp]
-                if site not in lock_sites:
-                    fail("lock_site_absent", f"{rid}: Lock site {site!r} is not in the lock file.", **where)
-                elif not want & lock_sites[site]:
-                    fail("lock_purpose_mismatch",
-                         f"{rid}: Lock site {site!r} has purpose {sorted(lock_sites[site])}, "
-                         f"but {disp} requires one of {sorted(want)}.", **where)
-                elif len(want & lock_sites[site]) > 1:
-                    findings.append(Finding(
-                        "lock_purpose_ambiguous", "WARN",
-                        f"{rid}: Lock site {site!r} carries {sorted(want & lock_sites[site])}; record which "
-                        "one this use invokes, since the verification floor differs.", where))
+            else:
+                if _empty(ref):
+                    draft_only("lock_reference_missing", f"{rid}: no Reference. Another paper may stand at the same Lock site, "
+                               "so write the reference of the lock row here (paper:<bibkey>#<result_id>).", **where)
+                if lock_sites is not None:
+                    check_lock_row(rid, disp, site, ref, citation_lock.obligations(c["sources"]), lock_sites,
+                                   partial(fail, **where), partial(draft_only, **where),
+                                   lambda fid, msg: findings.append(Finding(fid, "WARN", msg, where)))
         if disp == rules.PENDING:
             draft_only("pending_row", f"{rid}: still PENDING.", **where)
         if disp in rules.LOCATION_REQUIRED_AT_DRAFT and _empty(c["location"]):
@@ -342,7 +376,7 @@ def run_check(register: Path, stage: str, packages_root: Optional[Path] = None,
                     "single_consumer", "WARN",
                     f"{rid}: a shared-intermediate with {len(consumers)} consumer(s); "
                     "re-type it or list its consumers.", where))
-        srcs = [s.strip() for s in c["sources"].split(",") if not _empty(s)]
+        srcs = citation_lock.entries(c["sources"])
         if not srcs:
             draft_only("sources_missing", f"{rid}: no Sources (package#O-id) yet.", **where)
         for src in srcs:
@@ -429,7 +463,7 @@ def main(argv=None) -> int:
     ap.add_argument("--stage", required=True, choices=["plan", "draft"])
     ap.add_argument("--packages-root", default=None,
                     help="Directory searched recursively for proof_package*.md (default: register's dir).")
-    ap.add_argument("--lock", default=None, help="cited_results.lock.md to cross-check Lock sites.")
+    ap.add_argument("--lock", default=None, help="cited_results.lock.md, to check the lock row of each decision.")
     ap.add_argument("--json-out", default=None)
     args = ap.parse_args(argv)
     try:

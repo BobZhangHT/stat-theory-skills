@@ -295,6 +295,9 @@ def _proof_problems(chk, unit_id, kind, graph_doc, proof_sha256, quoted, stateme
     place = "freeze --new-revision --proof-at KEY=PATH:FIRST-LAST"
     open_ = next((a for a in graph_doc.get("ambiguous_proofs", []) if unit_id in (a.get("credits") or [])), None)
     if open_:
+        if open_["code"].endswith("end_unclear"):
+            return ["where the proof of this result ends is not settled at %s:%d (%s): %s. Give the place of the whole proof, "
+                    "with that text or without it (%s)" % (open_["path"], open_["line"], open_["title"], open_["reason"], place)]
         what = "the title of the proof at %s:%d (%s) names this result and one that the index cannot find (%s)" \
             if open_["code"].endswith("title_unresolved") else "whose proof stands at %s:%d (%s) is not settled: %s"
         return [(what + ": correct the title, or give the place of the proof of this result (%s)")

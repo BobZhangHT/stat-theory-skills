@@ -36,6 +36,8 @@ KNOWN_CROSS_REPO = {
     # mcse_blocks check in stat_consistency.py both live in the writing repo's scripts/.
     "../stat-shared-references/scripts/bound_terms_check.py",
     "../stat-shared-references/scripts/stat_consistency.py",
+    # theory-simulation Step 6: what a referee asks of the displays of a simulation section.
+    "../stat-shared-references/stat-evidence-checks.md",
 }
 
 
