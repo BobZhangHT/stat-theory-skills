@@ -74,8 +74,8 @@ object the linter can check, and `BLOCKED` carries a full attack record.
     `weaker-with-bridge`;
   - `source-status` — `checked-now` (source inspected this session) | `local-excerpt`
     (verified against a local excerpt) | `unverified-source` (recalled, not inspected).
-    This is a **claim**, not a verification: it is recorded as `claimed_source_status` and only the
-    CLI upgrades a source (quote receipt: verbatim span + locator + source hash). Crosswalk to the
+    This is a **claim** (`claimed_source_status`), not a verification: only a recorded check of the
+    source raises the status in an audit. Crosswalk to the
     shared vocabulary: `checked-now` ~ `EXACT_STATEMENT_CHECKED`, `local-excerpt` ~
     `LOCAL_EXCERPT_ONLY`, `unverified-source` ~ `NOT_CHECKED` (`proof-audit-schema.md` section 6).
     proof-writer has no web tools, so `unverified-source` is honest and common.
@@ -115,8 +115,8 @@ quantifier inflation, citation identity, imported-result applicability, negligib
 closure (see also the *Negligibility-Closure Trivial-Pass Tier*), boundary/singularity.
 Then run the linter (absolute paths, `uv run python`):
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proof_gap_scan.py" --proof "<PACKAGE_PATH>"
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proof_gap_scan.py" --proof "<PACKAGE_PATH>"
 ```
 
 Resolve every `STRUCTURAL-INCOMPLETE` finding (these are mechanical and block a

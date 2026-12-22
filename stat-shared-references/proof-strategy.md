@@ -29,13 +29,13 @@ A verification target is the precise intermediate statement or theorem-hypothesi
 
 | Claim family | Verification target (theorem-specific) | Closing argument |
 |---|---|---|
-| ℓ_2 estimation rate for a sparse high-dimensional regression | Cone condition on the error plus a quadratic basic inequality, then a restricted eigenvalue (RE) or compatibility lower bound | RE closes the rate; Bickel, Ritov, and Tsybakov (AoS 2009) is the canonical anchor |
+| ℓ_2 estimation rate for a sparse high-dimensional regression | Cone condition on the error plus a quadratic basic inequality, then a restricted eigenvalue (RE) lower bound in the $\ell_2$ norm of the whole error vector | RE closes the rate; Bickel, Ritov, and Tsybakov (AoS 2009), Theorem 7.2, is the canonical anchor, and its $\ell_2$ part uses their stronger form of RE. The compatibility condition gives the usual prediction and $\ell_1$ rates, not this one |
 | Prediction rate for a sparse high-dimensional regression | Basic inequality on the in-sample fitted error; RE not always required | Direct concentration of $\langle X, \varepsilon \rangle / n$ via maximal inequality |
 | Asymptotic normality of an M-estimator | Asymptotic linear representation $\sqrt{n}(\hat\theta-\theta_0) = -A^{-1}(1/\sqrt{n})\sum \psi(Z_i, \theta_0) + o_p(1)$ with $A = \mathbb{E}\dot\psi$ | CLT on the score sum plus Slutsky; invertibility of $A$ required |
-| Asymptotic normality of a partial sum under dependence | Martingale difference decomposition with Lindeberg condition, or mixing-based covariance summation | Martingale CLT or Lindeberg-Feller |
+| Asymptotic normality of a partial sum under dependence | Martingale difference decomposition with a negligible remainder, the conditional Lindeberg condition, and a sum of conditional variances that converges in probability to a constant $\sigma^2 \in (0, \infty)$; or the moment, mixing-rate and long-run variance conditions of a stated mixing CLT | Martingale CLT, the mixing CLT, or Lindeberg-Feller for blocks shown to be close to independent ones. A random limit of the conditional variances gives, under nested filtrations, a mixed normal law; summable covariances alone give no CLT |
 | Minimax lower bound for a function class | Comparison family $\{f_0, \ldots, f_M\}$ in the class with pairwise loss separation $\delta_n$ and KL overlap satisfying the chosen lower-bound theorem's hypothesis | Fano (entropy-driven), Le Cam (two-point), or Assouad (hypercube), each with its own hypothesis package |
 | Concentration of an empirical process | Symmetrization, then Bernstein or Talagrand on the symmetrized process, plus entropy or chaining control of the function class | Maximal inequality with localization radius |
-| Posterior contraction at rate $\varepsilon_n$ | Three Ghosal-Ghosh-van der Vaart conditions: sieve with controlled entropy, prior mass on a KL neighborhood, existence of tests separating $d(f, f_0) \gtrsim \varepsilon_n$ from $f_0$ | The theorem closes the proof if all three hold |
+| Posterior contraction at rate $\varepsilon_n$ | Every condition of the version cited. The classical sieve version (Ghosal, Ghosh and van der Vaart, AoS 2000, Theorem 2.1) needs $\varepsilon_n \to 0$ with $n\varepsilon_n^2 \to \infty$, a sieve with controlled entropy, exponentially small prior mass outside the sieve, prior mass where the KL divergence and the second moment of the log-likelihood ratio are both at most $\varepsilon_n^2$, and tests separating $d(f, f_0) \gtrsim \varepsilon_n$ from $f_0$ (which the entropy bound supplies for Hellinger and total variation) | The theorem closes the proof if all of its conditions hold |
 | Coverage of a confidence interval | Asymptotic pivotality of the studentized statistic, or consistency of the bootstrap distribution at the right resolution | CLT plus consistent variance estimation; or Edgeworth expansion to higher order |
 | Uniform consistency of an estimator over a class | Bracketing entropy or covering number of the loss class is finite under the relevant integrability | Glivenko-Cantelli or uniform LLN |
 | Power of a hypothesis test against a contiguous alternative | Local asymptotic normality of the likelihood, then computation of the score-test power | Le Cam third lemma or direct contiguity calculation |
@@ -73,7 +73,7 @@ Most published proofs in statistics are adaptations. Before writing, identify th
   rather than sub-Gaussian; the concentration step uses a Bernstein-type
   bound with polynomial tails (Lemma 2 below).
 
-- Anchor 2: van de Geer (AoS 2008), Corollary 9.2.
+- Anchor 2: van der Vaart and Wellner (1996), Lemma 2.2.2.
   Borrowed: nothing structural; cited for the maximal-inequality form.
 ```
 
@@ -321,7 +321,7 @@ For LASSO, Dantzig selector, group LASSO, and related ℓ_1-regularized estimato
 
 1. KKT conditions or basic inequality from the optimization
 2. Cone condition on the error: $\|\Delta_{S^c}\|_1 \leq c \|\Delta_S\|_1$
-3. Restricted eigenvalue (RE) or compatibility condition on the design
+3. Restricted eigenvalue (RE) condition on the design; the weaker compatibility condition is enough for prediction and $\ell_1$ rates
 4. Sparsity support splitting and rate closure
 5. Concentration of the noise inner product $\langle X^\top \varepsilon \rangle / n$
 
@@ -391,20 +391,22 @@ Common failure points:
 - The comparison family is not actually in the function class (e.g., violates the smoothness or sparsity constraint)
 - The separation is at the wrong scale
 - The information condition is hand-waved
-- The theorem's exact hypothesis is not matched (Fano's information ≤ $n\beta + \log 2$, Assouad's edge separation, Le Cam's two-point Hellinger condition)
+- The theorem's exact hypothesis is not matched (Fano needs $(\kappa + \log 2)/\log M$ below 1 by a fixed margin, where $\kappa$ bounds the pairwise KL divergence between the laws of the whole sample: $n\beta$ for $n$ i.i.d. observations with divergence at most $\beta$ each, while for dependent observations the marginal divergences bound nothing; Assouad's edge separation; Le Cam's two-point Hellinger condition)
 
 For posterior contraction (Bayesian asymptotics):
 
-1. Define the sieve $\mathcal{F}_n$ with controlled entropy
-2. Lower bound the prior mass in a KL neighborhood of $f_0$
-3. Construct tests separating $d(f, f_0) \gtrsim \varepsilon_n$ from $f_0$, with exponentially small Type I and Type II errors
-4. Verify the Ghosal-Ghosh-van der Vaart (or Shen-Wasserman) contraction theorem's hypothesis with these three pieces
+1. Define the sieve $\mathcal{F}_n$ with controlled entropy, for a rate with $\varepsilon_n \to 0$ and $n\varepsilon_n^2 \to \infty$
+2. Bound the prior mass outside the sieve. The classical version needs $e^{-(C+4)n\varepsilon_n^2}$, where $e^{-Cn\varepsilon_n^2}$ is the lower bound of step 3
+3. Lower bound the prior mass of the set where both $P_0\log(p_0/p)$ and $P_0[\log(p_0/p)]^2$ are at most $\varepsilon_n^2$. A KL ball alone is not enough
+4. Obtain tests separating $d(f, f_0) \gtrsim \varepsilon_n$ from $f_0$, with exponentially small Type I and Type II errors: from the entropy bound for Hellinger and total variation, by construction otherwise
+5. Verify the hypothesis of the contraction theorem cited (Ghosal-Ghosh-van der Vaart, Shen-Wasserman) with these pieces; another version has another list
 
 Common failure points:
 
 - The sieve's entropy bound is not actually computed
-- Prior mass on the KL neighborhood is asserted but not derived
-- Tests are claimed to exist but not constructed
+- The prior mass outside the sieve is not mentioned
+- Prior mass on the KL neighborhood is asserted but not derived, or the second-moment condition is dropped
+- Tests are claimed to exist without a construction or the theorem that supplies them
 - The contraction theorem's exact hypothesis is not matched
 
 For Bernstein-von Mises (BvM), the contraction rate must reach parametric ($\varepsilon_n = n^{-1/2}$) and the prior must be sufficiently smooth at $\theta_0$. BvM frequently fails in nonregular models (boundary, change-point, support recovery); a proof claiming BvM in such a setting needs extra scrutiny.

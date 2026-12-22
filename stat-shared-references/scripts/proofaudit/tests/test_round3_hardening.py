@@ -80,7 +80,9 @@ class ExportFinalizeTests(Helpers):
         self.candidate_and_factcheck()
         self.ok("finalize-audit")
         self.assertEqual(self.ok("export")["verdict"], "PASS")
-        self.ok("snapshot")                                       # any event after finalize-audit
+        self.ok("snapshot")                                       # reads the audit and changes nothing in it
+        self.assertEqual(self.ok("export")["verdict"], "PASS")
+        self.ok("report-data")                                    # any other event after finalize-audit
         out = self.fail("export")
         self.assertTrue(any("state changed after finalize-audit" in g for g in out["unmet_gates"]), out)
 

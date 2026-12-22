@@ -90,11 +90,24 @@ def main_ids(results_doc, run=None):
     return sorted(out)
 
 
+def input_rejected_after(inp, calls_doc, call):
+    """The id of a review of this input that was asked for after `call` and did not validate it, else None. A receipt
+    of the earlier review no longer counts then; a newer review that validates the input gives a new one."""
+    calls, want = calls_doc.get("calls", {}), sha256_text(inp["statement"])
+    since = request_seq(calls, call), call["call_id"]
+    bad = [c["call_id"] for c in calls.values() if c.get("role") == "input-review" and c.get("state") == "RETURNED"
+           and c.get("input_id") == inp.get("input_id") and c.get("input_statement_sha256") == want
+           and not (c.get("reviewer_verdict") == "ACCEPT" and (c.get("input_check") or {}).get("status") == "VALIDATED")
+           and (request_seq(calls, c), c["call_id"]) > since]
+    return max(bad, default=None)
+
+
 def input_receipt_ok(inp, calls_doc, need=None):
     """True when the input carries an input-check receipt that still verifies: it names this consumer unit and
     input id, binds the CURRENT input statement hash, status VALIDATED, and points at a RETURNED, non-superseded,
-    SELF_ATTESTED_TRACE_BOUND ACCEPT input-review call whose echoed input_check says the same. Failure evidence
-    or any other review never counts. need='INDEPENDENTLY_CHECKED' additionally demands check_level INDEPENDENT."""
+    SELF_ATTESTED_TRACE_BOUND ACCEPT input-review call whose echoed input_check says the same, and no later review
+    rejected the input. Failure evidence or any other review never counts. need='INDEPENDENTLY_CHECKED' additionally
+    demands check_level INDEPENDENT."""
     want = sha256_text(inp["statement"])
     for r in inp.get("check_receipts") or []:
         if (r.get("consumer_unit_id") != inp.get("consumer_unit_id") or r.get("input_id") != inp.get("input_id")
@@ -108,7 +121,8 @@ def input_receipt_ok(inp, calls_doc, need=None):
             continue
         ic = c.get("input_check") or {}
         if (ic.get("input_id") != inp.get("input_id") or ic.get("statement_sha256") != want
-                or ic.get("status") != "VALIDATED" or ic.get("source_locator") != r.get("source_locator")):
+                or ic.get("status") != "VALIDATED" or ic.get("source_locator") != r.get("source_locator")
+                or input_rejected_after(inp, calls_doc, c)):
             continue
         if need == "INDEPENDENTLY_CHECKED" and not (r.get("check_level") == "INDEPENDENT"
                                                     and ic.get("check_level") == "INDEPENDENT"):
@@ -142,8 +156,28 @@ def compute_summary(results_doc):
     return s
 
 
-def derive_result_verdict(unit_id, results_doc, issues_doc, inputs_doc, calls_doc, assurance="submission"):
-    """Return (verdict, reasons). Never taken from an LLM."""
+def accepted_by_author(issue):
+    """The author knows of the defect and accepts it. WONT_FIX only says that nobody will repair it."""
+    return issue["state"] == "WAIVED" and issue["disposition"] == "ACCEPTED_BY_AUTHOR"
+
+
+def names_cycle(issue, ring):
+    return issue["category"] == "CIRCULAR_DEPENDENCY" and set(ring) <= {issue["unit_id"],
+                                                                        *(issue.get("affected_claim_ids") or [])}
+
+
+def cycle_issues(ring, issues_doc):
+    """The issues that settle a proof cycle (tex_index.Cycle): category CIRCULAR_DEPENDENCY, open or waived, naming
+    every result of the cycle (unit_id and affected_claim_ids). An issue of a smaller cycle does not speak for this
+    one, and a waiver holds for the cycle that the author saw: the same results, using one another in the same way, in
+    the same proofs (waived_cycles)."""
+    return [i for i in issues_doc["issues"] if names_cycle(i, ring)
+            and (is_open(i) or i["state"] == "WAIVED" and ring.key in (i.get("waived_cycles") or ()))]
+
+
+def derive_result_verdict(unit_id, results_doc, issues_doc, inputs_doc, calls_doc, assurance="submission", *, cycles):
+    """Return (verdict, reasons). Never taken from an LLM. cycles: tex_index.open_cycles, results whose proofs rest
+    on one another."""
     res = results_doc["results"][unit_id]
     reasons = []
     if res.get("stale") or res.get("workflow_state") == "STALE":
@@ -163,9 +197,26 @@ def derive_result_verdict(unit_id, results_doc, issues_doc, inputs_doc, calls_do
     if any(i["verification_status"] == "PENDING" or i["provenance"] == "PENDING_PREDECESSOR_CLAUSE"
            for i in my_inputs):
         reasons.append("pending_input")
+    cond, failed = [], []
+    ring = next((c for c in cycles if unit_id in c), None)
+    if ring:
+        told = cycle_issues(ring, issues_doc)
+        if not told:
+            reasons.append("unresolved_proof_cycle:" + ",".join(ring))
+        elif all(accepted_by_author(i) for i in told):
+            cond.append("proof_cycle_waived_by_author")
+        else:
+            failed.append("proof_cycle:" + ",".join(ring))
+    if res.get("local_check_status") == "GAP_FOUND":
+        told = [i for i in issues_doc["issues"] if i["issue_id"] in (res.get("gap_issue_ids") or [])]
+        if told and all(accepted_by_author(i) for i in told):
+            cond.append("gap_waived_by_author")
+        else:
+            failed.append("gap_found")
     if reasons:
         return "UNFINISHED", reasons
-    cond = []
+    if failed:
+        return "ISSUE_RECORDED", failed
     for i in my_inputs:
         if i["provenance"] == "UPSTREAM_ISSUE_CLAUSE":
             cond.append("upstream_issue_clause:" + i["input_id"])
@@ -181,6 +232,8 @@ def derive_result_verdict(unit_id, results_doc, issues_doc, inputs_doc, calls_do
             cond.append("dependency_not_pass:" + dep)
     if res.get("local_check_status") == "CONDITIONALLY_VERIFIED":
         cond.append("local_check_conditional")
+    if res.get("sketch_class") == "SKETCH_CLOSED":
+        cond.append("proof_printed_as_sketch")         # the audit filled it in; the paper still prints no full proof
     if not res.get("gate_trace_bound"):
         cond.append("statement_gate_not_trace_bound")
     if not res.get("reviewed"):
@@ -188,6 +241,21 @@ def derive_result_verdict(unit_id, results_doc, issues_doc, inputs_doc, calls_do
     if cond:
         return "AUDIT_PASS_CONDITIONAL", cond
     return "AUDIT_PASS", []
+
+
+VERDICT_RANK = {"UNFINISHED": 0, "ISSUE_RECORDED": 1, "AUDIT_PASS_CONDITIONAL": 2, "AUDIT_PASS": 3}
+
+
+def verdict_drift(results_doc, issues_doc, inputs_doc, calls_doc, assurance, cycles):
+    """[(unit, stored verdict, derived verdict, reasons)] of finalized results whose verdict no longer follows from
+    the records: an input refuted, an issue reopened or a dependency added after finalize-result."""
+    out = []
+    for u, r in sorted(results_doc["results"].items()):
+        if r["workflow_state"] == "FINALIZED" and r["auditable"]:
+            v, why = derive_result_verdict(u, results_doc, issues_doc, inputs_doc, calls_doc, assurance, cycles=cycles)
+            if v != r["verdict"]:
+                out.append((u, r["verdict"], v, why))
+    return out
 
 
 def derive_global_verdict(results_doc, issues_doc, calls_doc):
@@ -211,8 +279,8 @@ def derive_global_verdict(results_doc, issues_doc, calls_doc):
     hi = [i["issue_id"] for i in open_issues if is_hi(i)]
     recorded = [u for u, r in results_doc["results"].items() if r.get("verdict") == "ISSUE_RECORDED"
                 and r.get("auditable") and r.get("workflow_state") == "FINALIZED"]
-    if hi or recorded:
-        return "FAIL", "open_s0_s1", hi + recorded
+    if hi or recorded:                                  # a gap or a cycle fails the result, whatever its severity
+        return "FAIL", "open_s0_s1" if hi else "issue_recorded", hi + recorded
     cond = [u for u, r in results_doc["results"].items() if r.get("verdict") == "AUDIT_PASS_CONDITIONAL"
             and r.get("auditable") and r.get("workflow_state") == "FINALIZED"]
     if cond:

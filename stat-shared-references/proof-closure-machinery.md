@@ -54,7 +54,7 @@ Exactly these five strings; there is no `Unclear` (ambiguity is an issue plus `N
 web tools, so each load-bearing `CLOSED-CITED` obligation carries an orthogonal
 `source-status` claim of `checked-now`, `local-excerpt`, or `unverified-source` (crosswalk to the
 canonical `EXACT_STATEMENT_CHECKED` / `LOCAL_EXCERPT_ONLY` / `NOT_CHECKED` and to the cache levels:
-`proof-audit-schema.md` section 6; only a CLI quote receipt upgrades a claim). This is a
+`proof-audit-schema.md` section 6; a claim upgrades nothing). This is a
 *verification* dimension, not a *provability* one: a package may be `PROVABLE AS STATED`
 while still resting on an `unverified-source` citation. The rule is that any
 `unverified-source` on a load-bearing obligation caps the package at

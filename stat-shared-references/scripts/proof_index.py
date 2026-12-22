@@ -11,15 +11,16 @@ What it produces
 - Reference mode (single-file vs two-file), driven ONLY by an explicit
   --supplement path. A filename heuristic may emit an INFO hint, nothing more.
 - Theorem-like-environment inventory with label, kind, source file and line.
-  Environment names are read from \\newtheorem / \\newtheorem* / \\declaretheorem
-  (aliases such as thm/lem/prop/cor/defn are handled; starred forms too).
-- Proof attribution: each proof block is attached to the result it proves,
-  (1) from its optional title  \\begin{proof}[Proof of Theorem~\\ref{X}],
-  (2) else the single not-yet-proved theorem/lemma/proposition/corollary in
-      the window since the previous proof,
-  (3) else, if exactly one not-yet-proved result remains in the project, that
-      one (INFO attribution_inferred),
-  otherwise a WARN attribution_ambiguous (it never guesses).
+  Environment names are read from \\newtheorem / \\declaretheorem and their
+  relatives, restatable and wrapper environments included (tex_theorems.py);
+  aliases such as thm/lem/prop/cor/defn and starred forms are handled.
+- Proof attribution (proof_attribution.py, the rules the proof audit uses):
+  each proof is attached to the result its title names, else to the statement
+  it directly follows, else to the result its "Proof of ..." heading names,
+  else to the only candidate (INFO attribution_inferred). Text under such a
+  heading without a proof environment is a proof too. Several candidates give
+  a WARN attribution_ambiguous and a title naming an unknown result a WARN
+  proof_title_unresolved (it never guesses).
 - Dependency edges: `depends_on` (refs the proof USES) versus `mentions`
   (refs in prose such as "is only needed later in Theorem~\\ref{..}" or in
   the proof title). Only depends_on feeds the cycle check.
@@ -65,28 +66,17 @@ from typing import Optional
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import proof_attribution as attribution  # noqa: E402
 import proof_index_rules as rules  # noqa: E402
+import tex_theorems as tt  # noqa: E402
 
-SCRIPT_VERSION = "1.2.0"
+SCRIPT_VERSION = "1.3.0"
 
 FREEZE_SCHEMA = "proof_index.statements/1"
 
 _INPUT_RE = re.compile(r"\\(?:input|include)\s*\{([^}]+)\}")
 _ENV_TOK_RE = re.compile(r"\\(begin|end)\s*\{([^}\n]+)\}")
-_LABEL_RE = re.compile(r"\\label\s*\{([^}]+)\}")
-_REF_RE = re.compile(
-    r"\\(?:ref|eqref|cref|Cref|autoref|nameref|vref|Vref|labelcref|labelcpageref|"
-    r"pageref|cpageref|Cpageref)\*?\s*\{([^}]*)\}"
-)
-_RANGE_RE = re.compile(r"\\[cC]refrange\*?\s*\{([^}]*)\}\s*\{([^}]*)\}")
-_HYPER_RE = re.compile(r"\\hyperref\s*\[([^\]]*)\]")
-_NEWTHM_RE = re.compile(
-    r"\\(?:sp)?newtheorem(\*?)\s*\{([^}]+)\}\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}"
-)
-_ALIASTHM_RE = re.compile(r"\\newaliastheorem\s*\{([^}]+)\}\s*\{([^}]+)\}")
-_DECLTHM_RE = re.compile(
-    r"\\declaretheorem(?![A-Za-z])\s*(?:\[((?:[^\[\]{}]|\{[^{}]*\})*)\])?\s*\{([^}]+)\}"
-)
+_LABEL_RE = tt.LABEL_RE
 
 
 class UsageError(Exception):
@@ -138,6 +128,8 @@ class Span:
     end: int = 0
     closed: bool = False
     labels: list = field(default_factory=list)   # [(label, pos)] owned directly
+    title: Optional[str] = None                  # title given in a restatable wrapper
+    macro: Optional[str] = None                  # its command, which prints the statement again
 
 
 @dataclass
@@ -149,6 +141,15 @@ class Doc:
     origins: list          # per flat line: (display_file, line_no)
     spans: list = field(default_factory=list)
     files: list = field(default_factory=list)    # display names of all files read
+    base: Optional[Path] = None                  # what the display names are relative to
+    styles: list = field(default_factory=list)   # texts of the class and style files that lie beside the paper
+    imported: dict = field(default_factory=dict)  # name used here -> label of the other document (xr package)
+    written: str = ""                            # the text with the imported labels under the names used here
+    unread: list = field(default_factory=list)   # what the reader could not follow, for callers that report it
+
+    def declarations(self) -> list:
+        """The environments declared in the style files beside the paper and in its text."""
+        return [d for t in self.styles for d in tt.declarations(t)] + tt.declarations(self.text)
 
     def origin(self, pos: int) -> tuple:
         idx = bisect.bisect_right(self.line_starts, pos) - 1
@@ -193,6 +194,8 @@ class SourceReader:
         self.root_dir = root_dir
         self.display_base = display_base
         self.findings: list[Finding] = []
+        self.switches: dict = {}            # what the paper says about its conditionals (tt.switches)
+        self.read: dict = {}                # path -> text of every file read
 
     def display(self, p: Path) -> str:
         try:
@@ -248,10 +251,22 @@ class SourceReader:
         disp = self.display(path)
         if disp not in seen_files:
             seen_files.append(disp)
-        text = self.decode(path)
+        text = self.read[path] = self.decode(path)
+        text = tt.blank_spans(text, tt.inactive_spans(text, self.switches, comments=False))
+        read = "\n".join(strip_comment(line) for line in text.split("\n"))
+        if not stack:                       # the main file of a document says which of its parts are printed
+            self.left_out, self.loaders = tt.left_out(read), set()
+        defs = tt.loading_commands(read)    # \newcommand{\old}{\input{old}} reads nothing by itself
+        self.loaders.update(name for _a, _b, name in defs)
+        read = tt.blank_spans(read, [(a, b) for a, b, _name in defs])
+        for at, said in tt.other_inputs(read):
+            self.findings.append(_finding(
+                "input_not_followed", "WARN", "MEDIUM",
+                f"{disp}:{read.count(chr(10), 0, at) + 1} '{said}' loads a file that is not read here.",
+                {"file": disp, "line": read.count("\n", 0, at) + 1, "name": said},
+                "Load the file by \\input{...}: what it states or proves is missing from the index."))
         out = []
-        for ln, raw in enumerate(text.split("\n"), 1):
-            s = strip_comment(raw)
+        for ln, s in enumerate(read.split("\n"), 1):
             ms = list(_INPUT_RE.finditer(s))
             if not ms:
                 out.append((s, disp, ln))
@@ -260,7 +275,7 @@ class SourceReader:
             for m in ms:
                 out.append((s[last:m.start()], disp, ln))
                 name = m.group(1).strip()
-                if "#" in name:
+                if "#" in name or m.group(0).startswith("\\include") and self.left_out(name):
                     last = m.end()
                     continue
                 target = self._resolve_input(name, path)
@@ -282,16 +297,64 @@ class SourceReader:
             out.append((s[last:], disp, ln))
         return out
 
+    def read_styles(self, text: str) -> list:
+        """Texts of the class and style files that lie beside the paper: they may declare its theorem environments."""
+        out, todo, done = [], [text], set()
+        while todo:
+            for _at, name in tt.style_files(todo.pop()):
+                p = (self.root_dir / name).resolve()
+                if p in done or not p.is_file() or not p.is_relative_to(self.root_dir.resolve()):
+                    continue
+                done.add(p)
+                out.append(tt.active_source(self.decode(p), self.switches))
+                todo.append(out[-1])
+        return out
+
     def build_doc(self, role: str, path: Path) -> Doc:
         seen: list = []
         flat = self.expand(path, (), seen)
+        self.switches = tt.switches(self.read.values())
+        if self.switches:                   # any file may set a conditional, so its value is known only now
+            self.findings.clear()
+            seen.clear()
+            flat = self.expand(path, (), seen)
         starts, pos = [], 0
         for t, _, _ in flat:
             starts.append(pos)
             pos += len(t) + 1
         text = "\n".join(t for t, _, _ in flat)
+        for at, name in tt.uses_of(self.loaders, text):
+            file, line = flat[text.count("\n", 0, at)][1:]
+            self.findings.append(_finding(
+                "input_not_followed", "WARN", "MEDIUM", f"{file}:{line} '{name}' loads a file that is not read here.",
+                {"file": file, "line": line, "name": name},
+                "Load the file by \\input{...}: what it states or proves is missing from the index."))
+        for at, name in tt.open_conditionals(text, self.switches or {}):
+            file, line = flat[text.count("\n", 0, at)][1:]
+            self.findings.append(_finding(
+                "conditional_unsettled", "WARN", "MEDIUM",
+                f"{file}:{line} the value of {name} is not settled: what counts is its last plain setting in the preamble, "
+                f"or false if there is none, and the text, a group, a definition or another file sets it to something "
+                f"else. Both of its branches are read as printed.",
+                {"file": file, "line": line, "name": name},
+                "See that no result or proof stands in the branch that is not printed."))
         return Doc(role=role, root=path, text=text, line_starts=starts,
-                   origins=[(f, l) for _, f, l in flat], files=seen)
+                   origins=[(f, l) for _, f, l in flat], files=seen, base=self.display_base,
+                   styles=self.read_styles(text))
+
+
+def plain_references(docs: list) -> None:
+    r"""Write in the ordinary way the paper's own commands for labels and references (also those that cite a label
+    themselves, see tt.fixed_refs), and the labels that one document imports from the other
+    (\externaldocument[S-]{supplement}: \ref{S-a} means \ref{a} there)."""
+    sources = [t for d in docs for t in [d.text, *d.styles]]
+    commands = tt.key_commands(sources)
+    fixed = tt.fixed_refs([tt.plain_keys(t, commands) for t in sources])
+    for d in docs:
+        d.written = tt.write_fixed(tt.plain_keys(d.text, commands), fixed)
+        d.line_starts = [0] + [m.end() for m in re.finditer("\n", d.written)]
+    for d, names in zip(docs, tt.imported_labels([(d.root.stem, d.written) for d in docs])):
+        d.imported, d.text = names, tt.rename_refs(d.written, names)
 
 
 def read_tex_source(path: Path, _seen: Optional[set] = None) -> str:
@@ -307,8 +370,16 @@ def read_tex_source(path: Path, _seen: Optional[set] = None) -> str:
 # Environment parsing
 # ---------------------------------------------------------------------------
 
-def parse_spans(text: str) -> list:
-    """All \\begin..\\end environments (properly nested) with directly-owned labels."""
+def _is_theorem(registry: Optional[dict]):
+    """Does an environment name hold a theorem-like statement?"""
+    reg = registry or {}
+    return lambda name: (reg.get(name) or reg.get(name.rstrip("*")) or resolve_kind(None, name)) is not None
+
+
+def parse_spans(text: str, registry: Optional[dict] = None) -> list:
+    """All \\begin..\\end environments (properly nested) with directly-owned labels. Environments inside the
+    definition of a command are not the document's; a restatable wrapper counts as the environment it wraps."""
+    text = tt.document_text(text, _is_theorem(registry))
     events = []
     for m in _ENV_TOK_RE.finditer(text):
         events.append((m.start(), 0, m))
@@ -319,28 +390,27 @@ def parse_spans(text: str) -> list:
     for pos, typ, m in events:
         if typ == 1:
             if stack:
-                stack[-1].labels.append((m.group(1).strip(), pos))
+                stack[-1][1].labels.append((m.group(1).strip(), pos))
             continue
         name = m.group(2).strip()
         if m.group(1) == "begin":
             sp = Span(name=name, start=pos, tok_end=m.end())
+            wrapped = tt.restatable_args(text, m.end()) if name in tt.RESTATABLE else None
+            if wrapped:
+                sp.name, sp.title, sp.macro, sp.tok_end = wrapped.env, wrapped.title, wrapped.macro, wrapped.body_start
             spans.append(sp)
-            stack.append(sp)
+            stack.append((name, sp))
         else:
-            idx = None
-            for k in range(len(stack) - 1, -1, -1):
-                if stack[k].name == name:
-                    idx = k
-                    break
+            idx = next((k for k in range(len(stack) - 1, -1, -1) if stack[k][0] == name), None)
             if idx is None:
                 continue
-            for sp in stack[idx + 1:]:
+            for _name, sp in stack[idx + 1:]:
                 sp.closed = False
                 sp.body_end = sp.end = pos
-            sp = stack[idx]
+            sp = stack[idx][1]
             sp.closed, sp.body_end, sp.end = True, pos, m.end()
             del stack[idx:]
-    for sp in stack:
+    for _name, sp in stack:
         sp.closed, sp.body_end, sp.end = False, len(text), len(text)
     return spans
 
@@ -374,62 +444,39 @@ def parse_opt_arg(text: str, i: int, limit: int) -> tuple:
 
 def resolve_kind(title: Optional[str], envname: str) -> Optional[str]:
     """Map a theorem title / environment name to a canonical kind (or None)."""
-    aliases = rules.KIND_ALIASES
-    if title:
-        for w in re.findall(r"[A-Za-z]+", title.lower()):
-            if w in aliases:
-                return aliases[w]
-            if w.endswith("s") and w[:-1] in aliases:
-                return aliases[w[:-1]]
-    base = envname.rstrip("*").strip().lower()
-    if base in aliases:
-        return aliases[base]
-    for w in re.findall(r"[a-z]+", base):
-        if w in aliases and w == base:
-            return aliases[w]
-    for pre in sorted(rules.PREFIX_ALIASES, key=len, reverse=True):
-        if base.startswith(pre) and re.match(rules.PREFIX_REMAINDER_RE, envname.rstrip("*")[len(pre):]):
-            return aliases[pre]
-    return None
+    return tt.resolve_kind(title, envname, rules.KIND_ALIASES, rules.PREFIX_ALIASES, rules.PREFIX_REMAINDER_RE)
 
 
 def build_registry(docs: list, reader_findings: list, line_of) -> dict:
     """env name -> kind (None = declared but unrecognised). Built-in aliases first."""
-    reg: dict = {}
-    for alias, kind in rules.KIND_ALIASES.items():
-        reg[alias] = kind
-    unknown = {}
-    for di, doc in enumerate(docs):
-        t = doc.text
-        for m in _NEWTHM_RE.finditer(t):
-            name, title = m.group(2).strip(), m.group(3)
-            kind = resolve_kind(title, name)
-            reg[name] = kind
-            if kind is None:
-                unknown[(di, name)] = (m.start(), title)
-        for m in _ALIASTHM_RE.finditer(t):
-            name, orig = m.group(1).strip(), m.group(2).strip()
-            kind = reg.get(orig) or resolve_kind(None, orig)
-            reg[name] = kind
-            if kind is None:
-                unknown[(di, name)] = (m.start(), orig)
-        for m in _DECLTHM_RE.finditer(t):
-            opts, names = m.group(1) or "", m.group(2)
-            nm = re.search(r"\bname\s*=\s*(\{[^{}]*\}|[^,\]]+)", opts)
-            title = nm.group(1).strip("{} ") if nm else None
-            for name in (n.strip() for n in names.split(",") if n.strip()):
-                kind = resolve_kind(title, name)
-                reg[name] = kind
-                if kind is None:
-                    unknown[(di, name)] = (m.start(), title)
-    for (di, name), (pos, title) in unknown.items():
-        f, ln = docs[di].origin(pos)
+    reg: dict = dict(rules.KIND_ALIASES)
+    styled = [d for doc in docs for t in doc.styles for d in tt.declarations(t)]
+    declared = [(di, d) for di, doc in enumerate(docs) for d in tt.declarations(doc.text)]
+    kinds: dict = {}
+    for _ in range(2):              # twice: a wrapper may rest on a declaration of the other document
+        kinds, unknown = tt.theorem_kinds(styled + [d for _di, d in declared], rules.KIND_ALIASES, rules.PREFIX_ALIASES,
+                                          rules.PREFIX_REMAINDER_RE, kinds)
+    reg.update(kinds)
+    for d in unknown:
+        reg[d.name] = None
+        if tt.states_no_result(d.title, d.name):
+            continue
+        di, at = next(((k, d.start) for k, x in declared if x is d), (None, None))
+        if di is None:              # declared in a style file: it matters where the paper uses it
+            uses = [(k, m.start()) for k, doc in enumerate(docs) for m in re.finditer(
+                r"\\begin\s*\{" + re.escape(d.name) + r"\}|\\begin\s*\{restatable\*?\}\s*(?:\[[^\]]*\])?\s*\{"
+                + re.escape(d.name) + r"\}", doc.text)]
+            if not uses:
+                continue
+            di, at = uses[0]
+        f, ln = docs[di].origin(at)
+        title = d.title if d.title is not None or not d.bases else d.bases[0]
         reader_findings.append(_finding(
             "unknown_theorem_env", "WARN", "LOW",
-            f"{f}:{ln} theorem-like environment '{name}' (title {title!r}) is not a recognised "
+            f"{f}:{ln} theorem-like environment '{d.name}' (title {title!r}) is not a recognised "
             f"kind; its instances are NOT indexed.",
-            {"file": f, "line": ln, "env_name": name, "title": title},
-            "Add a recognised title (Theorem/Lemma/...) or extend KIND_ALIASES in proof_index_rules.py."))
+            {"file": f, "line": ln, "env_name": d.name, "title": title},
+            "Add a recognised title (Theorem/Lemma/...) or extend env_aliases in enums.json."))
     return reg
 
 
@@ -437,31 +484,9 @@ def build_registry(docs: list, reader_findings: list, line_of) -> dict:
 # References
 # ---------------------------------------------------------------------------
 
-def _split_keys(s: str) -> list:
-    out = []
-    for k in s.split(","):
-        k = k.strip()
-        if k and "#" not in k and "\\" not in k:
-            out.append(k)
-    return out
-
-
 def iter_refs(text: str, lo: int = 0, hi: Optional[int] = None) -> list:
     """All (pos, target) label references in text[lo:hi], comma lists split."""
-    if hi is None:
-        hi = len(text)
-    out = []
-    for m in _REF_RE.finditer(text, lo, hi):
-        for k in _split_keys(m.group(1)):
-            out.append((m.start(), k))
-    for m in _RANGE_RE.finditer(text, lo, hi):
-        for k in _split_keys(m.group(1)) + _split_keys(m.group(2)):
-            out.append((m.start(), k))
-    for m in _HYPER_RE.finditer(text, lo, hi):
-        for k in _split_keys(m.group(1)):
-            out.append((m.start(), k))
-    out.sort(key=lambda x: x[0])
-    return out
+    return [(a, k) for a, _b, k in tt.iter_refs(text, lo, hi)]
 
 
 def all_labels(source: str) -> set:
@@ -515,7 +540,12 @@ class UnitRec:
     body: str
 
 
-def index_units(doc: Doc, doc_idx: int, registry: dict, findings: list) -> list:
+def unnumbered_envs(docs: list) -> dict:
+    """environment name -> declared title, for the environments of the paper that print no number."""
+    return tt.unnumbered([d for doc in docs for d in doc.declarations()])
+
+
+def index_units(doc: Doc, doc_idx: int, registry: dict, findings: list, unnumbered=()) -> list:
     recs = []
     for sp in doc.spans:
         base = sp.name.rstrip("*")
@@ -529,6 +559,7 @@ def index_units(doc: Doc, doc_idx: int, registry: dict, findings: list) -> list:
         body = doc.text[sp.tok_end:sp.body_end]
         label = sp.labels[0][0] if sp.labels else None
         opt, after = parse_opt_arg(doc.text, sp.tok_end, sp.body_end)
+        sp.title = sp.title if sp.title is not None else opt
         summ_src = doc.text[after:sp.body_end] if opt is not None else body
         summ_src = re.sub(r"\\label\s*\{[^}]+\}", "", summ_src)
         summary = re.sub(r"\s+", " ", summ_src).strip()[:80]
@@ -539,110 +570,146 @@ def index_units(doc: Doc, doc_idx: int, registry: dict, findings: list) -> list:
                 {"file": f, "line": line, "env_name": sp.name}))
         unit = ProofUnit(env_type=kind, label=label, line=line, summary=summary,
                          env_name=sp.name, file=f, source=doc.role, line_end=line_end,
-                         starred=sp.name.endswith("*"))
+                         starred=sp.name.endswith("*") or sp.name in unnumbered)
         recs.append(UnitRec(unit=unit, doc_idx=doc_idx, span=sp, kind=kind, body=body))
     return recs
 
 
 @dataclass
 class ProofRec:
+    """A proof environment, or the text under a "Proof of ..." heading (span.name is then empty)."""
     doc_idx: int
     span: Span
     title: Optional[str]
     title_end: int
     owners: list = field(default_factory=list)   # indices into all unit recs
-    how: str = ""
+    how: str = ""               # explicit-title, nearest-unproved, heading-title, sole-unproved; ambiguous, orphan,
+    #                             unresolved-title, empty (credited to nobody); part (of the proof around it)
     candidates: list = field(default_factory=list)
     sketch: bool = False        # titled as a sketch or outline: attributed, but proves nothing
+    ranges: list = field(default_factory=list)   # its own text: results and proofs in between left out
+    foreign: list = field(default_factory=list)  # owners in the other document of a separate pair
+    named: tuple = ()           # labels its title gives for what it proves
+
+    def body(self, text: str) -> str:
+        return "\n".join(text[a:b] for a, b in self.ranges)
 
 
-def attribute_proofs(docs: list, recs: list, known: set, findings: list) -> list:
-    """Attach proof blocks to the units they prove and compute depends_on / mentions."""
-    label_unit: dict = {}
-    for i, r in enumerate(recs):
-        if r.unit.label and r.unit.label not in label_unit:
-            label_unit[r.unit.label] = i
+class _View:
+    """A Doc as proof_attribution reads it."""
 
+    def __init__(self, k: int, doc: Doc, text: str):
+        self.k, self.role, self.text = k, doc.role, text
+
+    def at(self, path, pos):
+        return pos if path == self.k else None
+
+    def where(self, pos):
+        return self.k, pos
+
+
+HOW = {"title": "explicit-title", "adjacent": "nearest-unproved", "nearest": "nearest-unproved",
+       "heading": "heading-title", "only": "sole-unproved"}
+
+
+def read_numbering(docs: list, recs: list, aux: Optional[dict] = None) -> dict:
+    """role -> what the printed numbers of that document rest on: its .aux (given, else beside the source)."""
+    out: dict = {}
+    for di, d in enumerate(docs):
+        out[d.role] = tt.printed_numbering(
+            [(r.kind, r.unit.label, r.unit.starred) for r in recs if r.doc_idx == di],
+            [m.group(1).strip() for m in _LABEL_RE.finditer(d.text)],
+            (aux or {}).get(d.role) or d.root.with_suffix(".aux"),
+            [d.base / f for f in d.files] if d.base else [d.root])
+    return out
+
+
+def attribute_proofs(docs: list, recs: list, known: set, findings: list, registry: Optional[dict] = None,
+                     numbering: Optional[dict] = None, foreign: Optional[dict] = None) -> list:
+    """Attach proofs to the units they prove (proof_attribution.py) and compute depends_on / mentions."""
+    texts = [tt.document_text(d.text, _is_theorem(registry)) for d in docs]
+    names: dict = {}
+    for d in docs:
+        names.update(tt.proof_environments(d.declarations()))
     proofs: list = []
     for di, doc in enumerate(docs):
         for sp in doc.spans:
-            if sp.name != "proof":
+            base = sp.name.rstrip("*")
+            if base not in names or resolve_kind(None, sp.name):
                 continue
-            title, after = parse_opt_arg(doc.text, sp.tok_end, sp.body_end)
-            proofs.append(ProofRec(doc_idx=di, span=sp, title=title,
-                                   title_end=after if title is not None else sp.tok_end,
-                                   sketch=bool(title and re.search(rules.SKETCH_TITLE_RE, title))))
+            title, after = tt.proof_head(doc.text, base, sp.tok_end, sp.body_end, names[base])
+            t = tt.proof_title(title)
+            proofs.append(ProofRec(doc_idx=di, span=sp, title=title, title_end=after,
+                                   sketch=bool(t and t.sketch), ranges=[(after, sp.body_end)]))
     proofs.sort(key=lambda p: (p.doc_idx, p.span.start))
 
-    proof_spans = {di: [p.span for p in proofs if p.doc_idx == di] for di in range(len(docs))}
-
-    def nested_in_proof(r: UnitRec) -> bool:
-        return any(p.start < r.span.start < p.end for p in proof_spans[r.doc_idx])
-
-    proved: set = set()
-    targets = set(rules.PROOF_TARGET_KINDS)
-
-    # (1) explicit title
-    for pr in proofs:
-        if pr.title is None:
-            continue
-        owners = []
-        for _, t in iter_refs(docs[pr.doc_idx].text, pr.span.tok_end, pr.title_end):
-            if t in label_unit and label_unit[t] not in owners:
-                owners.append(label_unit[t])
-        if owners:
-            pr.owners, pr.how = owners, "explicit-title"
-            if not pr.sketch:
-                proved.update(owners)
-
-    # (2) window rule per document
-    deferred = []
-    for di in range(len(docs)):
-        prev_end = 0
-        for pr in [p for p in proofs if p.doc_idx == di]:
-            if not pr.owners:
-                cands = [i for i, r in enumerate(recs)
-                         if r.doc_idx == di and r.kind in targets and i not in proved
-                         and r.span.end <= pr.span.start and r.span.start >= prev_end
-                         and not nested_in_proof(r)]
-                if len(cands) == 1:
-                    pr.owners, pr.how = cands, "nearest-unproved"
-                    if not pr.sketch:
-                        proved.update(cands)
-                elif len(cands) >= 2:
-                    pr.how, pr.candidates = "ambiguous", cands
-                else:
-                    deferred.append(pr)
-            if not pr.sketch:           # the full proof that follows a sketch sees the same result
-                prev_end = max(prev_end, pr.span.end)
-
-    # (3) global fallback: exactly one unproved result left in the project
-    for pr in deferred:
-        cands = [i for i, r in enumerate(recs)
-                 if r.kind in targets and i not in proved and not nested_in_proof(r)
-                 and (r.doc_idx != pr.doc_idx or r.span.end <= pr.span.start)]
-        if len(cands) == 1:
-            pr.owners, pr.how = cands, "sole-unproved"
-            if not pr.sketch:
-                proved.update(cands)
-        elif len(cands) >= 2:
-            pr.how, pr.candidates = "ambiguous", cands
-        else:
-            pr.how = "orphan"
+    units = [{"unit_id": i, "kind": r.kind, "label": r.unit.label, "title": r.span.title, "env": r.span.name,
+              "source_path": r.doc_idx,
+              "char_start": r.span.start, "char_end": max(r.span.end, r.span.body_end)} for i, r in enumerate(recs)]
+    raw = [{"source_path": p.doc_idx, "char_start": p.span.start, "char_end": max(p.span.end, p.span.body_end),
+            "body_start": p.title_end, "body_end": p.span.body_end, "opt": p.title} for p in proofs]
+    labels = [{"label": m.group(1).strip(), "path": di, "pos": m.start()}
+              for di, t in enumerate(texts) for m in _LABEL_RE.finditer(t)]
+    anchors = [(di, m.start(), m.end(), i) for i, r in enumerate(recs) if r.span.macro for di, t in enumerate(texts)
+               for m in re.finditer(r"\\" + re.escape(r.span.macro) + r"\*?(?![A-Za-z@*])", t)]
+    found = attribution.attribute(units, raw, labels, [_View(di, d, texts[di]) for di, d in enumerate(docs)],
+                                  numbering or {}, anchors, foreign, unnumbered=unnumbered_envs(docs))
+    for x in found.loose:
+        pr = proofs[x.proof]
+        pr.how = {"ambiguous": "ambiguous", "orphan": "orphan", "title": "unresolved-title", "empty": "empty",
+                  "under an unresolved heading": "unresolved-title"}.get(x.via, "part")
+        pr.candidates = list(x.candidates)
+    for b in found.blocks:
+        if b.proof is not None:
+            pr = proofs[b.proof]
+        else:                       # text under a heading; the proof environments it takes in are "part"
+            pr = ProofRec(doc_idx=b.doc, title=b.title, title_end=b.body[0][0], ranges=list(b.body), span=Span(
+                name="", start=b.start, tok_end=b.body[0][0], body_end=b.end, end=b.end, closed=True))
+            proofs.append(pr)
+        pr.how, pr.candidates, pr.uses, pr.sketch = HOW[b.via], list(b.candidates), b.uses, b.sketch
+        pr.owners = [o for o in b.owners if isinstance(o, int)]
+        pr.foreign = [o for o in b.owners if not isinstance(o, int)]
+    proofs.sort(key=lambda p: (p.doc_idx, p.span.start))
 
     # findings + dependency edges
+    named = lambda ids: ", ".join(str(recs[i].unit.label or f"{recs[i].unit.file}:{recs[i].unit.line}")
+                                  for i in ids if isinstance(i, int))
+    for x in found.problems:
+        f, ln = docs[x["doc"]].origin(x["pos"])
+        where = {"file": f, "line": ln, "title": x["title"], "reason": x["reason"]}
+        if x["code"] == "proof_title_unresolved":
+            credit = "credited only to " + named(x["credits"]) if x["credits"] else "credited to nobody"
+            findings.append(_finding(
+                "proof_title_unresolved", "WARN", "MEDIUM",
+                f"{f}:{ln} the proof titled '{x['title']}' is {credit}: {x['reason']}.", where,
+                "Name the result by \\ref, or compile so that its printed number can be read from the .aux."))
+        elif x["code"] == "proof_without_argument":
+            findings.append(_finding(
+                "proof_without_argument", "WARN", "MEDIUM",
+                f"{f}:{ln} the proof{' of ' + named(x['candidates']) if x['candidates'] else ''} {x['reason']}; "
+                f"no other proof was found.", where, "Write the proof, or say where it stands."))
+        elif x["code"] == "restatement_differs":
+            findings.append(_finding(
+                "restatement_differs", "WARN", "MEDIUM",
+                f"{f}:{ln} '{x['title']}': {x['reason']} ({named(x['candidates'])} has no proof of its own).", where,
+                "Print the statement again in the same words, or give each version its proof."))
     for pr in proofs:
         doc = docs[pr.doc_idx]
         f, ln = doc.origin(pr.span.start)
-        if pr.how == "ambiguous":
+        if pr.how in ("part", "unresolved-title", "empty"):
+            continue
+        if pr.candidates:
+            said = "cannot be attributed to a single result" if pr.how == "ambiguous" else \
+                "is attributed to the last of the statements before it and may prove them all"
             findings.append(_finding(
                 "attribution_ambiguous", "WARN", "MEDIUM",
-                f"{f}:{ln} proof block cannot be attributed to a single result "
-                f"({len(pr.candidates)} unproved candidates); its references were NOT used as edges.",
+                f"{f}:{ln} proof block {said} ({len(pr.candidates)} unproved candidates)"
+                + ("; its references were NOT used as edges." if pr.how == "ambiguous" else "."),
                 {"file": f, "line": ln,
                  "candidates": [recs[i].unit.label or f"{recs[i].unit.file}:{recs[i].unit.line}"
                                 for i in pr.candidates]},
                 "Give the proof an explicit title: \\begin{proof}[Proof of Theorem~\\ref{...}]."))
+        if pr.how == "ambiguous":
             continue
         if pr.how == "orphan":
             findings.append(_finding(
@@ -651,7 +718,7 @@ def attribute_proofs(docs: list, recs: list, known: set, findings: list) -> list
                 {"file": f, "line": ln},
                 "Add an explicit title naming the result, or check for a missing statement."))
             continue
-        if pr.how == "sole-unproved":
+        if pr.how == "sole-unproved" and pr.owners:      # an owner in the other document is the caller's to report
             o = recs[pr.owners[0]].unit
             findings.append(_finding(
                 "attribution_inferred", "INFO", "LOW",
@@ -660,26 +727,20 @@ def attribute_proofs(docs: list, recs: list, known: set, findings: list) -> list
                 {"file": f, "line": ln, "owner": o.label}))
         owner_labels = {recs[i].unit.label for i in pr.owners if recs[i].unit.label}
         used, mentioned = set(), set()
-        body_lo = pr.title_end
-        for pos, t in iter_refs(doc.text, body_lo, pr.span.body_end):
-            if t not in known or t in owner_labels:
-                continue
-            if is_mention(doc.text, pos, body_lo, pr.span.body_end):
-                mentioned.add(t)
-            else:
-                used.add(t)
-        if pr.title:
-            for _, t in iter_refs(doc.text, pr.span.tok_end, pr.title_end):
-                if t in known and t not in owner_labels:
-                    mentioned.add(t)
-        if pr.sketch:                   # a sketch's citations are not the proof's dependencies
-            mentioned |= used
+        for lo, hi in pr.ranges:
+            for pos, t in iter_refs(texts[pr.doc_idx], lo, hi):
+                if t not in known or t in owner_labels:
+                    continue
+                (mentioned if is_mention(doc.text, pos, lo, hi) else used).add(t)
+        used |= {t for t in pr.uses if t in known and t not in owner_labels}         # "Proof of Theorem 2 using Lemma 1"
+        if pr.sketch and any(set(o.owners) & set(pr.owners) and not o.sketch for o in proofs):
+            mentioned |= used           # a sketch stands for the proof only while there is no full one
             used = set()
         mentioned -= used
         for i in pr.owners:
             u = recs[i].unit
             u.depends_on = sorted(set(u.depends_on) | used)
-            u.mentions = sorted(set(u.mentions) | mentioned)
+            u.mentions = sorted((set(u.mentions) | mentioned) - set(u.depends_on))
             u.proof_attribution.append(pr.how + (" (sketch)" if pr.sketch else ""))
     return proofs
 
@@ -725,9 +786,9 @@ def check_undefined_refs(docs: list, supplement_mode: str) -> list:
         for dj, labs in enumerate(own):
             if dj != di:
                 other |= labs
-        for pos, target in iter_refs(doc.text):
+        for pos, target in iter_refs(doc.written or doc.text):
             f, line = doc.origin(pos)
-            if target in own[di]:
+            if target in own[di] or target in doc.imported:
                 continue
             ev = {"file": f, "line": line, "target": target, "source": doc.role}
             if target in other:
@@ -904,9 +965,10 @@ def _summarize(findings) -> dict:
 # ---------------------------------------------------------------------------
 
 def compute_rules_digest() -> str:
-    """sha256 over script body + rules file, each CRLF->LF normalized (16 hex chars)."""
+    """sha256 over script body, rules file and the two parsing modules, CRLF->LF normalized (16 hex chars)."""
     parts = []
-    for p in (Path(__file__).resolve(), HERE / "proof_index_rules.py"):
+    for p in (Path(__file__).resolve(), HERE / "proof_index_rules.py", HERE / "proof_attribution.py",
+              HERE / "tex_theorems.py"):
         if not p.exists():
             return "unknown"
         parts.append(p.read_bytes().replace(b"\r\n", b"\n"))
@@ -970,19 +1032,21 @@ def run_index(args) -> tuple:
                 {"files": hits},
                 "Pass --supplement <file> to index it and enable the cross-file checks."))
 
-    for d in docs:
-        d.spans = parse_spans(d.text)
+    plain_references(docs)
     registry = build_registry(docs, findings, None)
+    for d in docs:
+        d.spans = parse_spans(d.text, registry)
 
     recs: list = []
     for di, d in enumerate(docs):
-        recs += index_units(d, di, registry, findings)
+        recs += index_units(d, di, registry, findings, unnumbered_envs(docs))
     units = [r.unit for r in recs]
 
     known: set = set()
     for d in docs:
         known |= all_labels(d.text)
-    attribute_proofs(docs, recs, known, findings)
+    aux = {"main": getattr(args, "main_aux", None), "supplement": getattr(args, "supplement_aux", None)}
+    attribute_proofs(docs, recs, known, findings, registry, read_numbering(docs, recs, aux))
 
     layers, cycle = topological_layers(units)
 
@@ -1044,6 +1108,10 @@ def main(argv=None) -> int:
                    choices=["separate-self-contained", "linked-appendix", "none"],
                    default=None,
                    help="Default: separate-self-contained when --supplement is given, else none.")
+    p.add_argument("--main-aux", default=None, metavar="AUX",
+                   help="Compiled .aux of the main file, for proofs titled by printed number "
+                        "(default: beside the source).")
+    p.add_argument("--supplement-aux", default=None, metavar="AUX")
     p.add_argument("--json-out", default=None)
     p.add_argument("--md-out", default=None)
     p.add_argument("--freeze-statements", default=None, metavar="PATH",

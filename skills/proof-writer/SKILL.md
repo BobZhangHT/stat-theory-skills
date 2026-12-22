@@ -18,7 +18,7 @@ by this skill and nothing it produces is tamper-resistant evidence.
 Purpose: produce exactly one of three terminal outputs for a claim, never a sketch: (1) a complete proof with every
 obligation closed, (2) a corrected (usually weaker) claim plus its complete proof, or (3) a Blockage Record stating
 why the claim is not currently justified. Completion means every nontrivial obligation is a typed closure object,
-not that the prose reads smoothly. Detail lives in `references\`; read the file named in each step.
+not that the prose reads smoothly. Detail lives in `references/`; read the file named in each step.
 
 ## Context: $ARGUMENTS
 
@@ -31,43 +31,43 @@ not that the prose reads smoothly. Detail lives in `references\`; read the file 
 - `assumptions.lock.md` is strictly read-only: invoke assumptions by registry ID, never append a row, never invent `A_new1`; a needed new one is an `ASSUMPTION_CHANGE_REQUEST` with premise `PROPOSED:<issue-id>:<n>`.
 - Preserve the user's original statement; a weaker claim or added assumption is a labeled request to the caller, never a silent replacement.
 - Every nontrivial obligation ends `CLOSED-LOCAL`, `CLOSED-CITED` (with applicability block) or `BLOCKED` (with attack record); never close an obligation with prose.
-- A `CLOSED-LOCAL` step that re-proves a known result carries an `attribution-candidate` block (recall-only, no theorem numbers) so the paper credits the owner; never silently re-derive (references\proof-construction.md).
+- A `CLOSED-LOCAL` step that re-proves a known result carries an `attribution-candidate` block (recall-only, no theorem numbers) so the paper credits the owner; never silently re-derive (references/proof-construction.md).
 - No sketch, partial expansion or deferred step; no "clearly/obviously/by standard arguments"; if only a sketch is completable, output a Blockage Record.
 - Any `BLOCKED` obligation forbids `PROVABLE AS STATED`; an `unverified-source` load-bearing citation caps the package at `AUDIT_PASS_CONDITIONAL` territory.
 - Locate the verification target and bottleneck before forward algebra (Trap Catalogue in `../stat-shared-references/proof-strategy.md`); write the proof in Big Four register, not bullet lists.
-- Cited classical theorems get one chosen hypothesis set and a use-point obligation per hypothesis, ordered by the stage DAG; boundaries, rate ledger and failure-probability budget are explicit lines; never self-pass. must-read: references\theory-logic.md BEFORE step 5.
-- Always `uv run python` with absolute script paths (system `python` is a Store stub).
+- Cited classical theorems get one chosen hypothesis set and a use-point obligation per hypothesis, ordered by the stage DAG; boundaries, rate ledger and failure-probability budget are explicit lines; never self-pass. must-read: references/theory-logic.md BEFORE step 5.
+- Always `uv run python` with absolute script paths, or `python3` where `uv` is missing or refuses the command; never bare `python`.
 
 ## Run order
 
 Each step: read the named reference BEFORE executing it (`must-read:`).
 
-1. Gather context: caller's package path and frozen statement revision, else user path, else local notes. must-read: references\workflow-steps.md BEFORE this step (section 1, gather context).
-2. Normalize the claim; bind assumptions to the lock store read-only. must-read: references\workflow-steps.md BEFORE this step (section 2, normalize the claim).
-3. Feasibility triage into exactly one STATUS. must-read: references\workflow-steps.md BEFORE this step (section 3, feasibility triage).
-4. Record verification target, bottleneck, resolution path, literature anchor. must-read: references\workflow-steps.md BEFORE this step (strategy-selection part).
-5. Build the dependency map and raise numbered obligations `O1..Ok`, lemmas `L1..`, bridges `B1..`. must-read: references\workflow-steps.md BEFORE this step (section 5, build the dependency map and raise obligations).
-6. Construct the proof and close every obligation into the ledger. must-read: references\proof-construction.md BEFORE this step (construction and obligation-ledger parts).
-7. Fill the package using the exact file structure. must-read: references\package-template.md BEFORE this step.
-8. Run the Trap Catalogue checks and record each in `## Verification Checks`. must-read: references\proof-construction.md BEFORE this step (verification-checks part).
-9. Lint, resolve every `STRUCTURAL-INCOMPLETE`, review each `CANDIDATE`. must-read: references\proof-construction.md BEFORE this step (verification-checks part).
+1. Gather context: caller's package path and frozen statement revision, else user path, else local notes. must-read: references/workflow-steps.md BEFORE this step (section 1, gather context).
+2. Normalize the claim; bind assumptions to the lock store read-only. must-read: references/workflow-steps.md BEFORE this step (section 2, normalize the claim).
+3. Feasibility triage into exactly one STATUS. must-read: references/workflow-steps.md BEFORE this step (section 3, feasibility triage).
+4. Record verification target, bottleneck, resolution path, literature anchor. must-read: references/workflow-steps.md BEFORE this step (strategy-selection part).
+5. Build the dependency map and raise numbered obligations `O1..Ok`, lemmas `L1..`, bridges `B1..`. must-read: references/workflow-steps.md BEFORE this step (section 5, build the dependency map and raise obligations).
+6. Construct the proof and close every obligation into the ledger. must-read: references/proof-construction.md BEFORE this step (construction and obligation-ledger parts).
+7. Fill the package using the exact file structure. must-read: references/package-template.md BEFORE this step.
+8. Run the Trap Catalogue checks and record each in `## Verification Checks`. must-read: references/proof-construction.md BEFORE this step (verification-checks part).
+9. Lint, resolve every `STRUCTURAL-INCOMPLETE`, review each `CANDIDATE`. must-read: references/proof-construction.md BEFORE this step (verification-checks part).
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proof_gap_scan.py" --proof "<PACKAGE_PATH>"
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proof_gap_scan.py" --proof "<PACKAGE_PATH>"
 ```
 
-10. Reply briefly: status, `Writer result`, `Verification: Not checked`, claim unchanged or not, obligation count and BLOCKED count, assumption change requests, lint result, file path. must-read: references\constants-and-goal.md BEFORE this step (chat response and key rules part).
+10. Reply briefly: status, `Writer result`, `Verification: Not checked`, claim unchanged or not, obligation count and BLOCKED count, assumption change requests, lint result, file path. must-read: references/constants-and-goal.md BEFORE this step (chat response and key rules part).
 
 ## Read on demand
 
 | Situation | File |
 |---|---|
-| Constants, STATUS and WRITER_RESULT values, goal | references\constants-and-goal.md |
-| Cited classical theorem; hypothesis sets, stage order, ledgers | references\theory-logic.md |
-| User asks for a sketch, outline, or "just expand a bit" (termination rule) | references\constants-and-goal.md |
-| Citing an imported result (applicability block fields) | references\proof-construction.md |
-| Lint output unclear, malformed `Verification` line | references\proof-construction.md |
-| Where did an old section go | references\MOVED.md |
+| Constants, STATUS and WRITER_RESULT values, goal | references/constants-and-goal.md |
+| Cited classical theorem; hypothesis sets, stage order, ledgers | references/theory-logic.md |
+| User asks for a sketch, outline, or "just expand a bit" (termination rule) | references/constants-and-goal.md |
+| Citing an imported result (applicability block fields) | references/proof-construction.md |
+| Lint output unclear, malformed `Verification` line | references/proof-construction.md |
+| Where did an old section go | references/MOVED.md |
 
 ## Stop conditions / hand-offs
 

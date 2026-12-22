@@ -1,6 +1,6 @@
 # Theory-logic in repair (obligation-level)
 
-Used when an audited unit carries a `theory_logic` block or the issue category is a theory-pattern one (UNMET_HYPOTHESIS, NONUNIFORM_CONVERGENCE, QUANTIFIER_ORDER, RATE_ERROR, PROBABILITY_LEVEL, ...). Library: `stat-shared-references\theory-patterns\` (README, logic-validation-order.md, modules\*.md).
+Used when an audited unit carries a `theory_logic` block or the issue category is a theory-pattern one (UNMET_HYPOTHESIS, NONUNIFORM_CONVERGENCE, QUANTIFIER_ORDER, RATE_ERROR, PROBABILITY_LEVEL, ...). Library: `stat-shared-references/theory-patterns/` (README, logic-validation-order.md, modules/*.md).
 
 1. Read the unit's `audit/04_local_checks/<unit>/theory_route.json` (REQUIRED patterns, required references) and the failing stage(s) in `check.json.theory_logic`.
 2. Name the obligation(s) the proposal repairs by pattern id + hypothesis id (e.g. `EST.MLE.ASYMPTOTIC_NORMALITY / INTERIOR_PARAMETER`). A proposal that does not say which hypothesis, stage or probe receipt it discharges is incomplete.

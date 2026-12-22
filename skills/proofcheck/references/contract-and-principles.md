@@ -38,10 +38,10 @@ workflow, roles, state: `../../stat-shared-references/proof-audit-protocol.md`; 
   Any LLM output (your own structured proposals, sub-agent shards, Codex responses) goes to
   `audit/inbox/` through `capture --stdin` and enters the audit only through `record`. Nothing reads
   `audit/inbox/` downstream.
-- **Commands.** `SKILLS_DIR = C:\Users\yguo12\.claude\skills`. In prose, `proofaudit <sub>` means the
+- **Commands.** `SKILLS_DIR = $HOME/.claude/skills`. In prose, `proofaudit <sub>` means the
   full line
-  `uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" <sub>`;
-  code blocks spell it out. Never use bare `python` (Microsoft Store stub) or script paths relative to
+  `uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" <sub>`;
+  code blocks spell it out. Never use bare `python` or script paths relative to
   this file. Every `--workspace` is an absolute path.
 - **Flags.** There is no engine switch: `--engine` is not yet implemented in the CLI, so do not pass
   it (the legacy path cannot reach `AUDIT_PASS`, see protocol 2.1). `--assurance draft|submission` (the CLI default is `draft`; pass `submission`
@@ -118,9 +118,9 @@ different failure modes:
 - After patches are applied, `--post-repair` is the convergence test (below).
 
 ```
-/proofcheck C:\abs\paper-root\paper.tex                       # full audit + final report + PROOF_AUDIT.json
-/proof-repair C:\abs\paper-root                               # explicit; may call /proof-writer internally
-/proofcheck --post-repair C:\abs\paper-root                   # convergence test
+/proofcheck /abs/paper-root/paper.tex                       # full audit + final report + PROOF_AUDIT.json
+/proof-repair /abs/paper-root                               # explicit; may call /proof-writer internally
+/proofcheck --post-repair /abs/paper-root                   # convergence test
 ```
 
 ---

@@ -15,24 +15,28 @@ generator: proofaudit v2 schema (proofcheck / proof-checker / proof-repair / pro
 Every proof-pipeline skill (`proofcheck`, `proof-checker`, `proof-repair`, `proof-writer`) and every
 shared protocol file cites this file for vocabularies, object shapes, and artifact names. Where a
 skill and this file disagree, this file wins, **except** for enumerations and artifact names. Those
-live in two JSON files that sit in the `stat-shared-references\` directory itself (not in `scripts\`):
+live in two JSON files that sit in the `stat-shared-references/` directory itself (not in `scripts/`):
 `enums.json` (enumerations) and `artifact-paths.json` (logical artifact name -> path). The JSON files are
 the single source of truth. Every table below that mirrors them sits between
 HTML marker comments (`BEGIN GENERATED:<name>` ... `END GENERATED:<name>`) and is rewritten by
-`scripts\gen_schema_tables.py` (never edit it by hand; `--check` reports a stale block). If prose and a
+`scripts/gen_schema_tables.py` (never edit it by hand; `--check` reports a stale block). If prose and a
 generated table or the JSON disagree, the JSON wins and the prose is a bug. Skills must not copy tables
 from here; they link to the section and use only the keys and values that appear in these tables.
-`scripts\proofaudit_contract_lint.py` checks every proof skill and protocol file against the CLI parser,
+`scripts/proofaudit_contract_lint.py` checks every proof skill and protocol file against the CLI parser,
 `enums.json` and `artifact-paths.json`.
 
-## 0. Command convention (Windows)
+## 0. Command convention
 
-System `python` is a Microsoft Store stub. Every documented command uses `uv run python` and an
-absolute script path.
+Every documented command uses `uv run python` and an absolute script path. Where `uv` is missing or refuses the
+command, use `python3` (3.11 or later) in its place: the scripts need only the standard library. Each command is one
+line that sets no variable, with its paths and placeholders in quotes, so it reads the same in bash, zsh and
+PowerShell: each expands `$HOME` inside double quotes, and Windows accepts forward slashes. A bare `python` may
+be missing, too old, or on Windows a Microsoft Store stub.
+`/abs/...` stands for an absolute path of your own.
 
 ```text
-SKILLS_DIR = C:\Users\yguo12\.claude\skills
-PROOFAUDIT = uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py"
+SKILLS_DIR = $HOME/.claude/skills
+PROOFAUDIT = uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py"
 ```
 
 In prose, `proofaudit <subcommand>` abbreviates the `PROOFAUDIT` command line above. In a code block,
@@ -64,7 +68,8 @@ always pass `--workspace` as an absolute path. Subcommand list and exit codes: s
   Do not write that this boundary cannot be bypassed, or that a submission `PASS` is tamper-proof,
   anywhere.
 - LLM and MCP output is non-authoritative until recorded: write it to `audit/inbox/` (via
-  `capture --stdin`) and then `record` it. Downstream stages never read `audit/inbox/`.
+  `capture --stdin`) and then `record` it. The report is a Markdown file written there directly and enters through
+  `report-record`. Downstream stages never read `audit/inbox/`.
 - `*.json` files are authoritative. Markdown is a generated view or a hash-bound narrative slot.
 - Roles: `proofcheck` orchestrates and owns the final report; `proof-checker` is a read-only
   deep-review worker; `proof-repair` consumes a frozen audit snapshot and appends only to
@@ -161,7 +166,12 @@ Rules that do not fit a table:
   only the user waives it, through `issue-waive` with a user-signed receipt.
 - Closing an S0/S1 is a repair-side operation, not an ordinary state edit: `issue-close`
   takes `FIXED_PENDING_REAUDIT` to `CLOSED` only with a blind re-audit receipt and a non-empty diff
-  (section 11). A waiver of an S0/S1 goes only through `issue-waive` with a user-signed receipt.
+  (section 11). A waiver of an S0/S1 goes only through `issue-waive` with a user-signed receipt. The waived issue
+  is not resolved: the report, the export summary and `details.s0_s1_waived_by_author` name it.
+- An issue that disposes of a reviewer's finding (`finding_refs`) is at least as heavy as the finding: `INVALID`
+  above the other axes, those above `COSMETIC`. A lighter one is refused, and so is the way around it (a cosmetic
+  issue, then dismissed). If you disagree with the reviewer, ask on the review's thread (`review-reply`): an answer
+  `WITHDRAWN` or `NARROWED` lowers what is needed; `STILL_HOLDS` leaves the finding in force.
 - An S0/S1 repaired before its failure certificate existed may move `CANDIDATE`/`SUSPECT` ->
   `FIXED_PENDING_REAUDIT` without the evidence gate; the issue records `fixed_from`. From there it closes
   through `issue-close` or reopens. An S0/S1 enters `CONFIRMED` only through the evidence gate for its current
@@ -230,9 +240,15 @@ written any more.
 | `supplement_mode` | `none`, `separate-self-contained`, `linked-appendix` |
 <!-- END GENERATED:enum_verification -->
 
-`sketch_class` is a separate field: `COMPLETE`, `PARTIAL-SKETCH`, `SKETCH-ONLY`. A `SKETCH-ONLY`
-unit has status `Gap found` and may never be `Verified`; the rendered text "SKETCH-ONLY - NO PROOF
-PROVIDED" is a display of the class, not a status.
+`sketch_class` is a separate field. What the paper prints is `COMPLETE`, `PARTIAL-SKETCH` or `SKETCH-ONLY`; the
+record says what the check made of it:
+
+| Recorded | Meaning | Status it allows |
+|---|---|---|
+| `FULL_PROOF` | the paper prints a complete proof | any |
+| `SKETCH_CLOSED` | the paper prints a sketch; the check supplies every part left out, listed in `sketch_closure` with the step that proves it | `VERIFIED`, `CONDITIONALLY_VERIFIED`; verdict conditional |
+| `SKETCH_OPEN` | some part left out stays open | `GAP_FOUND` only, one issue per part |
+| `NO_PROOF` | the index credits no proof, and the paper has none | `GAP_FOUND`; or a pass as a result quoted from elsewhere, through a load-bearing `PAPER_CITATION` or `STANDARD_NAMED_FACT` input whose statement is the statement of the result; or `CONDITIONALLY_VERIFIED` as a conjecture |
 
 Provability triage (unchanged): `PROVABLE AS STATED`, `PROVABLE AFTER WEAKENING`,
 `NOT CURRENTLY JUSTIFIED`.
@@ -242,17 +258,27 @@ Per-result verdict (derived by `finalize-result`, never set by an LLM): `AUDIT_P
 disclaimer: `AUDIT_PASS (non-formal)`. Rules:
 
 - any `CONFIRMED` S0/S1 or a statement judged false -> `ISSUE_RECORDED`;
-- no confirmed issue and every load-bearing input `INDEPENDENTLY_CHECKED` and sketch_class COMPLETE
-  -> `AUDIT_PASS`;
-- no confirmed issue but a load-bearing input below `INDEPENDENTLY_CHECKED`, or an open
-  `UPSTREAM_ISSUE_CLAUSE`/`PENDING_PREDECESSOR_CLAUSE` input -> `AUDIT_PASS_CONDITIONAL`;
-- any PENDING/TIMEOUT review, missing source, unfinished stage, or outstanding sketch ->
-  `UNFINISHED`.
+- a unit in an open proof cycle: not finalized until each citation is settled as `mention_only` or the issue
+  `CIRCULAR_DEPENDENCY` is recorded; then `ISSUE_RECORDED` for every unit of the cycle;
+- any PENDING/TIMEOUT/ERROR review, S0/S1 candidate without a decision, repair awaiting its re-audit, `PENDING` input or
+  open `PENDING_PREDECESSOR_CLAUSE` -> `UNFINISHED`;
+- local check `GAP_FOUND`, open sketches included -> `ISSUE_RECORDED`, whatever becomes of the unit's other issues;
+- where the author waived every issue that states the gaps, or the cycle -> `AUDIT_PASS_CONDITIONAL` at best (the
+  waiver of a cycle holds for this cycle with these proofs: a changed proof in it asks again);
+- a load-bearing input below `EXACT_STATEMENT_CHECKED` or without the receipt of its review, an
+  `UPSTREAM_ISSUE_CLAUSE` input, a dependency without `AUDIT_PASS`, the class `SKETCH_CLOSED`, the status
+  `CONDITIONALLY_VERIFIED`, a statement gate that is not trace-bound, or no accepted cross-model review ->
+  `AUDIT_PASS_CONDITIONAL`;
+- otherwise -> `AUDIT_PASS`.
+
+A stored verdict is compared with the records again at `validate` and `finalize-audit`: an input refuted, an issue
+reopened or a dependency added after `finalize-result` blocks the audit at every assurance level.
 
 Global `PROOF_AUDIT.json` verdict (assurance contract; exported by the CLI, never hand-written):
 `NOT_APPLICABLE` (no theorem-like result), `ERROR` (review timeout/parse failure), `BLOCKED`
-(required source or input missing), `FAIL` (any open S0/S1), `WARN` (only S2/S3, or any
-conditional result), `PASS` (every result `AUDIT_PASS`). Conditional results are `WARN`.
+(required source or input missing), `FAIL` (any open S0/S1, or any result `ISSUE_RECORDED`: a gap or a cycle fails
+the result, whatever its severity), `WARN` (otherwise, when a result is conditional or an S2/S3 is open), `PASS`
+(every result `AUDIT_PASS`).
 `formal_verification` is always `false`.
 
 Final-report judgment for the human reader: `Correct (audit pass, non-formal)`,
@@ -289,7 +315,7 @@ Every external fact a proof consumes is one row of `inputs.json` (`02_ledgers`):
 Rules: `UNSTATED_USED` auto-generates a `HIDDEN_ASSUMPTION` issue; `UPSTREAM_ISSUE_CLAUSE` forbids an
 unconditional pass downstream; `PENDING_PREDECESSOR_CLAUSE` is used when top-down order checks a
 consumer before its predecessor is finished (the consumer cannot be `Verified` until it resolves);
-a load-bearing input below `INDEPENDENTLY_CHECKED` caps the unit at `AUDIT_PASS_CONDITIONAL`; a
+a load-bearing input below `EXACT_STATEMENT_CHECKED` caps the unit at `AUDIT_PASS_CONDITIONAL`; a
 `REFUTED` input is an issue.
 
 ### Source-status crosswalk (one vocabulary, three legacy spellings)
@@ -302,8 +328,8 @@ a load-bearing input below `INDEPENDENTLY_CHECKED` caps the unit at `AUDIT_PASS_
 | NOT_CHECKED | unverified_extract | unverified-source | previously-checked-no-current-access; never-checked (inadmissible) |
 
 A skill may only **claim** a source status in its own output (`claimed_source_status`); an upgrade
-is real only when the CLI holds a quote receipt (section 9). The `## Cited Results Audit` block
-referred to in `proof-strategy.md` is the inputs table rendered per unit.
+is real only when the CLI holds the receipt of an input review (`input-check`, section 11). The
+`## Cited Results Audit` block referred to in `proof-strategy.md` is the inputs table rendered per unit.
 
 ## 7. Statement object and statement gate
 
@@ -331,21 +357,30 @@ gate reviewed before this field existed is never carried over; and the stale cau
 
 ## 8. Unit check record (`04_local_checks/<unit-id>/check.json`)
 
-Required fields; the Markdown view is generated from them.
+`record --kind local-check` takes these fields and refuses any other; the CLI adds the statement and the hashes:
 
-- identity: `unit_id`, `statement_ref` (+ hash), `sketch_class`, `sketch_indicators`,
-  `expansion_status` (`NONE | REQUIRED | IN-PROGRESS | COMPLETED | BLOCKAGE-REPORT-WRITTEN`),
-  `expanded_proof_ref`;
+| Field | Content |
+|---|---|
+| `unit_id`, `verification_status`, `sketch_class` | as in section 4 |
+| `steps[]` | `step_id`, `claim`, `justification`, `status` (`OK`, `CONDITIONAL`, `GAP`); a `GAP` step also has `issue_id`, the open issue that states it, so that a waiver or a repair concerns this very gap |
+| `sketch_closure[]` | for `SKETCH_CLOSED`: `omitted` (the part left out) and `step_id` (the step that proves it) |
+| `dropped_term_ledger[]` | `term`, `disposition`, `step_id`; mandatory, may be empty |
+| `input_ids[]` | every input recorded for the unit |
+| `self_references[]` | `n`, `use`, `reason`: one entry for every place listed in `self_citations`, where the proof cites the result it proves. `CIRCULAR` needs `GAP_FOUND` and a `GAP` step with a `CIRCULAR_DEPENDENCY` issue |
+| `theory_logic` | optional; `skills/proofcheck/references/theory-logic.md` |
+
+The rest of the worksheet (`workflow-pass1.md`) records how the check was made:
+
+- identity: `sketch_indicators`, `expansion_status` (`NONE | REQUIRED | IN-PROGRESS | COMPLETED |
+  BLOCKAGE-REPORT-WRITTEN`), `expanded_proof_ref`;
 - method: `strategy`, `provability`, `verification_status`, `confidence`;
 - normalization: `claim_normalization` (original, normalized, interpretation notes),
   `explicit_assumptions` and `implicit_assumptions` (registry IDs only, see section 12);
-- `dependencies[]` (location, required form, available, verified, notes) and `input_ids[]`;
-- `steps[]` (location, claim, justification, verdict, notes);
+- `dependencies[]` (location, required form, available, verified, notes);
 - `step_completeness[]` (skip location, indicator, input state, output state, reconstruction,
   class `TRIVIAL | VERIFIABLE | NONTRIVIAL | UNRECONSTRUCTIBLE`, proposed severity);
-- **`dropped_term_ledger[]`** (term dropped, needed scale, support source `local bound | earlier
-  proved lemma | audited citation`, bridge, verdict) - mandatory, may be empty only with an explicit
-  `"no dropped terms"` note;
+- for each dropped term: needed scale, support source (`local bound | earlier proved lemma | audited citation`),
+  bridge, verdict; or an explicit "no dropped terms";
 - `edge_cases[]`, `issue_ids[]` (CLI-allocated), `blockage_report` (when `Gap found`).
 
 ## 9. Evidence objects
@@ -370,9 +405,9 @@ independent reviewer validated (`evidence-validate --review-call RV-...`, sectio
 support `CONFIRMED` at S0/S1. Floating-point or random output never confirms. The hypotheses of the
 statement must still be shown to hold for the witness; that judgment is a reviewer's.
 
-Quote receipts (`quote-record`): local source path, locator, verbatim quote, source file hash,
-normalized quote hash; the CLI re-finds the quote in the source and rejects it otherwise. PDF/OCR text
-that cannot be re-found exactly is `LOCAL_EXCERPT_ONLY` at best.
+Quote receipts (`quote-record`, not implemented yet, section 11): local source path, locator, verbatim quote, source
+file hash, normalized quote hash; the CLI would re-find the quote in the source and reject it otherwise. Until then a
+`PAPER_CITATION` stays `LOCAL_EXCERPT_ONLY` at best.
 
 ## 10. Review call object, states and receipt
 
@@ -447,8 +482,8 @@ Workflow state of a result: see `workflow_state` above; side paths `GATE_REJECTE
 
 ## 11. CLI subcommands and exit codes
 
-The CLI's `--help` (`uv run python ...\proofaudit_cli.py --help`) is authoritative for spelling and
-options; `scripts\proofaudit_contract_lint.py` compares every skill and protocol file with it. This
+The CLI's `--help` (`proofaudit --help`) is authoritative for spelling and
+options; `scripts/proofaudit_contract_lint.py` compares every skill and protocol file with it. This
 section records intent and status; a command is **implemented** only if `--help` lists it.
 
 Every subcommand of the parser is implemented and listed in the generated reference below (rewritten from
@@ -458,10 +493,10 @@ help text cannot carry. The only commands that do **not** exist are listed under
 <!-- BEGIN GENERATED:cli_reference -->
 | subcommand | options (`*` required; default in parentheses) | purpose |
 |---|---|---|
-| `init` | `--main`*, `--supplement`, `--supplement-mode` (`none`), `--assurance` (`draft`), `--anchor-required`, `--main-label`, `--accept-no-anchor`, `--reference-mode` (`single-file`), `--executor-model` (`claude-sonnet-5-5`), `--audit-id` | create audit/ directories, run.json, empty RESULTS.json and the genesis event |
+| `init` | `--main`*, `--supplement`, `--supplement-mode` (`none`), `--main-aux`, `--supplement-aux`, `--assurance` (`draft`), `--anchor-required`, `--main-label`, `--accept-no-anchor`, `--reference-mode`, `--executor-model` (`claude-sonnet-5-5`), `--audit-id` | create audit/ directories, run.json, empty RESULTS.json and the genesis event |
 | `set-assurance` | `--to`*, `--accept-no-anchor` | raise a draft run to assurance=submission in ONE transaction: scans every evidence-run receipt of the history (each must be human-approved) and records the anchor policy (--anchor ABS / PROOFAUDIT_ANCHOR => anchor_required, or --accept-no-anchor => anchor_waived). finalize-audit --assurance can never raise the level |
 | `index` | - | dry-run: list theorem-like units, labels, ambiguities and dependency graph (writes nothing) |
-| `freeze` | `--new-revision`, `--allow-ambiguous`, `--strict-crosscheck`, `--no-strict-crosscheck`, `--main-label` | freeze source manifest and verbatim statements (hash over UTF-8 after CRLF->LF) |
+| `freeze` | `--new-revision`, `--allow-ambiguous`, `--strict-crosscheck`, `--no-strict-crosscheck`, `--main-label`, `--proof-at` | freeze source manifest and verbatim statements (hash over UTF-8 after CRLF->LF) |
 | `capture` | `--kind`*, `--stdin`, `--input-file` | store raw LLM JSON from stdin (or --input-file) into audit/inbox/ (non-authoritative) |
 | `record` | `--kind`*, `--input`* | validate an inbox file and write the authority object (CLI allocates IDs, computes severity) |
 | `advance` | `--unit-id`*, `--to`* | request a legal state transition (CHECKING, CHECKED, UNFINISHED, STATEMENT_FROZEN, STALE; GATE_PASSED only from STALE as a gate carry-over) |
@@ -514,12 +549,16 @@ Rules that go beyond `--help`:
 | `init --assurance` | values `draft` and `submission`; the **default is `draft`**; `submission` is always explicit. `submission` also needs `--anchor ABS` (outside the workspace; sets `anchor_required` automatically) or `--accept-no-anchor` (records `anchor_waived: true`; `FINAL_MANIFEST.json` and `PROOF_AUDIT.json` `trust_model` then say "no external anchor; detects accidental/naive edits only"); without either the command exits 2. `--anchor-required` makes the anchor mandatory for a draft run too. |
 | `init --main-label LABEL`, `freeze --main-label LABEL` | explicit main (headline) results, repeatable; a label must name an auditable unit (theorem, lemma, proposition, ...) or the command fails and persists nothing. `main_result_ids` is the union of these labels and the main-file theorem environments; an empty set makes every issue `GLOBAL` and `validate` warns. |
 | `freeze --strict-crosscheck` / `--no-strict-crosscheck` | a label mismatch against the `proof_index.py` cross-check blocks the freeze; **strict is already the default under `assurance = submission`**, `--no-strict-crosscheck` turns it off there. |
+| `freeze --proof-at KEY=PLACE` | where the proof of a result is, given by a person: `PATH:FIRST-LAST` (repeat for a proof in parts), `none` (the paper has no proof of it) or `auto` (drop the place). It overrules the index, except that a title or heading that gives the text to another result makes the place void (`proof_place_conflict`); a text that proves two results is recorded for both in one command. A place is kept across freezes and found again by its text; one that is gone is reported and falls back to the index. |
+| `record --kind edge` | `{from, to, type, note}`. A dependency type says that the proof of `from` uses `to`. `mention_only` says that a citation in the text only names the result, its conditions or its notation: it needs a `note` and an existing citation, is bound to the current text of the citing result, and is overruled by a recorded dependency. A new dependency of a `FINALIZED` unit makes it `STALE`. |
+| `record --kind prose-change` | `{change_ids, affects, reason}` settles changed conditions of the running text (`prose_conditions`). `freeze --new-revision` lists them; `affects` names unit ids, `"all"` or nothing. The affected units and their consumers go `STALE` and need their statement gate again. Undecided changes block `finalize-audit` and `convergence-verdict`. |
 | `record --kind local-check` | store `check.json` bound to the current statement hash and proof-span hash; required for `CHECKING -> CHECKED` and re-verified by `finalize-result`. A formatting-only revision (semantic hash and proof hash unchanged) is rebound mechanically by `freeze`; any other change makes the unit `STALE` and `resume` prints `results[uid].stale_reason` (cleared when the unit is finalized again). |
-| `record --kind input-check` / `input-check --input-id IN --review-call RV` | the only way an input reaches `EXACT_STATEMENT_CHECKED` or `INDEPENDENTLY_CHECKED`: a RETURNED `input-review` call (role objective `INPUT_VALIDATION`, begun with `review-begin --role input-review --input-id IN`) whose receipt `{consumer_unit_id, input_id, statement_sha256, source_locator, status VALIDATED, check_level, review_call_id}` is bound to the consumer unit and the current statement hash. Failure evidence never doubles as input evidence. |
+| `record --kind input-check` / `input-check --input-id IN --review-call RV` | the only way an input reaches `EXACT_STATEMENT_CHECKED` or `INDEPENDENTLY_CHECKED`: a RETURNED `input-review` call (role objective `INPUT_VALIDATION`, begun with `review-begin --role input-review --input-id IN`) whose receipt `{consumer_unit_id, input_id, statement_sha256, source_locator, status VALIDATED, check_level, review_call_id}` is bound to the consumer unit and the current statement hash. A later `input-review` that does not validate the input cancels the receipt. Failure evidence never doubles as input evidence. |
 | `review-fail --call-id RV --error-code CODE` | record a failed call with a typed `error_code` (section 10); every `ERROR` call carries a code. |
 | `review-reply --parent-call RV --finding-id RV-NNNN#N [--supersedes RV]` | reply in the parent's bound thread, about the reviewer's own finding only; the reply must carry `resolution_of_finding` (`STILL_HOLDS`, `WITHDRAWN` or `NARROWED`) and any new finding it raises enters the disposition universe. `--supersedes` retries a `PENDING`/`TIMEOUT`/`ERROR` reply only. |
 | `review-begin --supersedes RV` | explicit retry of a `PENDING`/`TIMEOUT`/`ERROR` call (`supersedable_call_states`); a `RETURNED` call is never superseded (its findings stay in force), start a fresh re-review instead. |
 | `review-correct-response --call-id RV` | malformed-response recovery: atomically supersedes an `ERROR` + `MALFORMED_RESPONSE` call with a same-thread correction call (`kind = correction`, template `proof_correction.txt`) that, once valid, performs the original transition. At most 2 corrections per chain, then a fresh-thread retry with `review-begin --supersedes`. |
+| `review-complete --response ABS` | the reply is one JSON object, bare or in one code fence; text around it makes the reply `MALFORMED_RESPONSE`. |
 | `review-complete --receipt ABS [--trace ABS]` | provider receipt (model, reasoning, trace hashes) instead of executor-declared values; without a trace the call is `DECLARED`; with a trace that names the thread, tool call and prompt/response hashes it is `SELF_ATTESTED_TRACE_BOUND`. |
 | `evidence-validate --evidence-id E --review-call RV` | independent `evidence-review` validates a witness; only then may evidence support S0/S1 `CONFIRMED`. The evidence-review verdict judges the witness, not the paper: `ACCEPT` with empty findings and `witness_satisfies_hypotheses: true` for a valid witness, `REJECT` with findings for an invalid one; `FINDINGS` is a malformed response for this role. |
 | `advance --unit-id U --to GATE_PASSED` | gate carry-over from `STALE` only (section 7); refused unless the passed gate still binds the current statement and its context (which includes the proof text of any label the statement cites inside another unit's proof) and the stale cause is not statement-level. |
@@ -530,10 +569,11 @@ Rules that go beyond `--help`:
 | `diff-record --from SNAP-ID` | records the diff **authority object** `D-NNNN` (`from_snapshot_id`, `to_source_set_sha256`, `generated_event_seq`) from a snapshot taken BEFORE the repair to the current frozen sources. **diff-record is the last source-sensitive step before issue-close** (only non-source commands such as `issue-close` itself may follow): record it only after the repair is frozen and the blind re-review has bound the repaired source set, because any later source change (or a re-freeze) makes the diff stale and `issue-close` refuses it. |
 | `issue-close --issue-id I --review-call RV --diff-id D-NNNN` | the only way to close an S0/S1, confirmed or repaired before confirmation (`FIXED_PENDING_REAUDIT` -> `CLOSED`): a fresh `SELF_ATTESTED_TRACE_BOUND` ACCEPT unit-review begun after the fix and bound to the same `to_source_set_sha256` as the diff, plus a non-empty diff that the CLI recomputes from the recorded snapshot. A hand-made diff file is not accepted (the old `--diff ABS` option is gone). A repair made outside the unit's statement and proof (prose next to it, a remark, the text of another unit) closes by location with `--baseline ABS`: the pre-fix copy of the file of the issue's recorded location, accepted only when its normalized hash equals the hash the baseline snapshot recorded; the change from it to the frozen current file must touch the recorded location, read in the baseline's line numbers. An explicit `--baseline` always closes by location, even when the unit's statement or proof also changed. A repair placed next to the defect rather than on it, for example a convention stated before the theorem, declares its site with `--fix-location PATH:LO-HI` (or `PATH:LINE`) together with `--baseline`, which is then the pre-fix copy of PATH; LO-HI is read in that copy's line numbers, PATH must be a frozen source, and the change must touch the declared site. The issue's recorded location is never moved: the closure records it next to the repair site. `closed_by.basis` is `unit`, `location` or `repair_site`; a location or repair-site closure keeps the overlapping hunks, and a repair-site closure also keeps `closed_by.repair_site` and the issue location in `closed_by.location`. |
 | `issue-waive --issue-id I --user-receipt ABS` | the only path for waiving an open S0/S1; needs a user-signed receipt. |
-| `export` | needs a current successful `finalize-audit`: `PROOF_AUDIT.json` is only a `PASS` when `FINAL_MANIFEST.json` exists, is `FINALIZED` at the run's assurance and still matches issues, inputs, results, review calls, candidate report, fact-check and event head (only `export` events may follow it). Export before `finalize-audit` yields `WARN` / `not_finalized`; a submission run refuses. |
+| `export` | needs a current successful `finalize-audit`: `PROOF_AUDIT.json` is only a `PASS` when `FINAL_MANIFEST.json` exists, is `FINALIZED` at the run's assurance and still matches issues, inputs, results, review calls, candidate report, fact-check and event head (only `export` and `snapshot` events may follow it). Export before `finalize-audit` yields `WARN` / `not_finalized`; a submission run refuses. |
 | `recover` | finish or roll back an interrupted commit (journal); prints `recovered`, `pending`, `quarantined` and the chain/artifact errors, and exits 1 while any remain. |
 | `repair-integrity` | **two-step**, human-run recovery from a hand edit of an authority file or a quarantined journal: `repair-integrity --dry-run` lists every discrepancy and prints a `digest`; `repair-integrity --expected-digest DIGEST --reason TEXT [--operator NAME]` then appends ONE chained `repair_integrity` event that re-baselines the changed files and acknowledges the quarantined journals. It exits 3 (`IntegrityError`) when the event chain itself is broken or does not extend the external anchor, because there is nothing safe to re-baseline onto. A wrong or missing digest only reports. |
 | `anchor write\|read\|verify [--anchor ABS]` | external anchor (append-only copy of the event head, kept outside the workspace; also env `PROOFAUDIT_ANCHOR`, and `--anchor` on every workspace command); `validate` prints `anchored` and, when false, the assurance note (the chain then detects accidental edits only). A submission gate needs the anchor sequence to equal the current event head. |
+| `resume` | names the first unfinished step; once every result is final, the reviewer findings that still have no disposition (`findings`). |
 | `validate` | all mechanical checks; also reports `quarantined` (journals that failed strict validation and are not yet acknowledged by `repair-integrity`). |
 
 **Integrity preflight and journal quarantine.** Every mutating command first verifies the event chain and the
@@ -587,7 +627,8 @@ not extended):
 
 ## 13. Artifact manifest header (one schema)
 
-Every generated Markdown artifact begins with this header; the CLI fills the hash and ID fields.
+Every Markdown artifact that a skill writes begins with this header. The files that the CLI writes (the report,
+`EXECUTION_ORDER.md`, `CONVERGENCE_VERDICT.md`) have none; their hashes stand in the state files.
 
 ```markdown
 ---
@@ -612,13 +653,15 @@ is filled; `pending` is only legal in shared reference files.
 ## 14. Artifact names (logical keys of `artifact-paths.json`)
 
 Skills refer to artifacts by the logical **key** exactly as it appears in the table below (the file is
-`stat-shared-references\artifact-paths.json`, not `scripts\`). A name that is not a key here does not
+`stat-shared-references/artifact-paths.json`, not `scripts/`). A name that is not a key here does not
 exist: retired spellings such as `results_state`, `events_log`, `run_state`, `assumption_ledger`,
 `constants_ledger`, `notation_ledger`, `dependency_graph`, `final_report_candidate`, `repair_file`,
 `proof_audit_json`, `issue_log` and `codex_stress_test` must not be used. Placeholders use
 `str.format` fields. The only discussion log is `codex_discussion` (`codex_cross_review.md` is
 retired). `lock_manifest_validation.md` lives at `audit/08_post_repair/lock_manifest_validation.md` and
-nowhere else (it is not a logical key).
+nowhere else (it is not a logical key). The Markdown views `check_plan`, `proof_index_md`, `inputs_md`,
+`dependency_graph_md`, `local_check_md` and `issue_log_md` are reserved names that no command writes yet; read the
+JSON files instead.
 
 <!-- BEGIN GENERATED:artifact_paths -->
 | logical key | path (relative to the paper workspace) | CLI-only authority | created by `init` |
@@ -646,6 +689,7 @@ nowhere else (it is not a logical key).
 | `index_dir` | `audit/01_index` |  | dir |
 | `proof_index` | `audit/01_index/proof_index.json` |  |  |
 | `proof_index_md` | `audit/01_index/PROOF_INDEX.md` |  |  |
+| `prose_conditions` | `audit/01_index/prose_conditions.json` |  |  |
 | `check_plan` | `audit/01_index/CHECK_PLAN.md` |  |  |
 | `execution_order` | `audit/01_index/EXECUTION_ORDER.md` |  |  |
 | `statements_dir` | `audit/01_index/statements` |  | dir |
@@ -710,8 +754,9 @@ repair/registry CLI steps (`assumptions-lock-protocol.md`, `cited-results-lock-p
 ## 15. Report data (counts and tables come from the CLI)
 
 Counts, status tables, issue tables, unchecked scope, and the sketch line come from `report-data`
-(`REPORT_DATA.json`); generated blocks carry a hash comment and may not be edited. The LLM fills only
-narrative slots, each sentence citing `unit_id` / `issue_id` / `input_id` / `evidence_id`.
+(`REPORT_DATA.json`); generated blocks carry a hash comment and may not be edited. The report begins with the
+generated `skeleton`; the LLM writes only the narrative after it, each sentence citing `unit_id` / `issue_id` /
+`input_id` / `evidence_id`.
 `REPORT_CLAIMS.json` lists every factual sentence and table row with its supporting IDs; an
 independent read-only fact-check bound to the candidate's sha256 must return no
 `UNSUPPORTED`/`CONTRADICTED` claim before `finalize-audit` copies the identical bytes to
@@ -728,7 +773,7 @@ Unit kinds, graph edge types, snapshot kinds and every other `enums.json` key no
 | `auditable_kinds` | `theorem`, `lemma`, `proposition`, `corollary`, `claim`, `conjecture`, `property`, `fact` |
 | `main_result_kinds` | `theorem` |
 | `inventory_kinds` | `theorem`, `lemma`, `proposition`, `corollary`, `claim`, `definition`, `assumption`, `conjecture`, `hypothesis`, `condition`, `property`, `fact`, `remark`, `example` |
-| `dependency_edge_type` | `syntactic_ref`, `semantic_dependency`, `assumption_dependency`, `definition_dependency`, `restatement_consumer`, `hardcoded_reference`, `proof_ref` |
+| `dependency_edge_type` | `syntactic_ref`, `semantic_dependency`, `assumption_dependency`, `definition_dependency`, `restatement_consumer`, `hardcoded_reference`, `proof_ref`, `mention_only` |
 | `snapshot_kind` | `audit-baseline`, `pre-apply`, `post-apply`, `manual` |
 <!-- END GENERATED:enum_units -->
 
@@ -744,7 +789,8 @@ Unit kinds, graph edge types, snapshot kinds and every other `enums.json` key no
 | `approved_template_sha256` | `proof_correction.txt` = `sha256:bf98d7da623dc543276750a0c71000bbb4855eb48144b6833b962a6b08adc7ae`; `proof_reply.txt` = `sha256:aaf99b8c6b465f126a49f495776e9f02677cc31d4f1d7f871875c5d4d7a2426f`; `proof_review.txt` = `sha256:7d7b710826826638fd09059a4e05c2cf2db57729fd51e1988de8fe92e8872100` |
 | `env_alias_prefixes` | `theorem`, `lemma`, `proposition`, `corollary`, `conjecture`, `definition`, `assumption`, `hypothesis`, `remark`, `thm`, `lem` |
 | `env_alias_prefix_remainder` | `^(?:[A-Za-z]\|\d+\|app\|main\|supp\|bis\|prime)?$` |
-| `event_actions` | `init`, `set_run_options`, `set_main_labels`, `freeze`, `advance`, `invalidate`, `snapshot`, `diff_record`, `convergence_verdict`, `rebind_local_check`, `rebind_local_check_proof`, `local_check_rebind_failed`, `repair_integrity`, `record_issue`, `record_issue_state`, `record_input`, `record_input_state`, `record_input_check`, `record_statement_canonical`, `record_edge`, `record_mechanical_finding`, `record_local_check`, `record_theory_route`, `record_theory_probes`, `review_begin`, `review_bind`, `review_complete`, `review_complete_error`, `review_correct_response`, `review_reply`, `review_timeout`, `evidence_record`, `evidence_run`, `evidence_validate`, `issue_close`, `issue_waive`, `report_data`, `report_record`, `factcheck_record`, `finalize_result`, `finalize_result_unfinished`, `finalize_audit`, `export`, `set_assurance` |
+| `self_reference_use` | `MENTION`, `HYPOTHESIS`, `EARLIER_PART`, `CIRCULAR` |
+| `event_actions` | `init`, `set_run_options`, `set_main_labels`, `freeze`, `advance`, `invalidate`, `snapshot`, `diff_record`, `convergence_verdict`, `rebind_local_check`, `rebind_local_check_proof`, `local_check_rebind_failed`, `repair_integrity`, `record_issue`, `record_issue_state`, `record_input`, `record_input_state`, `record_input_check`, `record_statement_canonical`, `record_edge`, `record_prose_change`, `record_mechanical_finding`, `record_local_check`, `record_theory_route`, `record_theory_probes`, `review_begin`, `review_bind`, `review_complete`, `review_complete_error`, `review_correct_response`, `review_reply`, `review_timeout`, `evidence_record`, `evidence_run`, `evidence_validate`, `issue_close`, `issue_waive`, `report_data`, `report_record`, `factcheck_record`, `finalize_result`, `finalize_result_unfinished`, `finalize_audit`, `export`, `set_assurance` |
 | `theory_pattern_activation` | `REQUIRED`, `POSSIBLE`, `NOT_APPLICABLE` |
 | `theory_stage_status` | `PASS`, `FAIL`, `CONDITIONAL`, `BLOCKED`, `UNRESOLVED`, `NOT_APPLICABLE` |
 | `theory_precondition_status` | `ESTABLISHED`, `VIOLATED`, `UNSTATED`, `UNRESOLVED`, `NOT_APPLICABLE` |

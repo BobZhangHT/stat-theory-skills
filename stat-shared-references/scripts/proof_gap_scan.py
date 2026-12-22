@@ -92,8 +92,9 @@ from typing import Optional
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import proof_gap_scan_rules as rules  # noqa: E402
+import tex_theorems as tt  # noqa: E402
 
-SCRIPT_VERSION = "1.3.1"
+SCRIPT_VERSION = "1.4.0"
 
 ENUMS_PATH = HERE.parent / "enums.json"
 
@@ -269,13 +270,25 @@ def _find_section(sections: dict, *needles: str) -> Optional[str]:
 
 
 def _proof_name(sections: dict) -> Optional[str]:
-    """The Proof section, never the 'Proof Strategy' section (a prefix collision)."""
-    if "proof" in sections:
-        return "proof"
-    for name in sections:
-        if name.startswith("proof") and "strateg" not in name:
-            return name
-    return None
+    """The section that holds the proof, never 'Proof Strategy' or 'Proof Obligations'."""
+    names = _proof_names(sections)
+    return "proof" if "proof" in names else names[0] if names else None
+
+
+def _proof_names(sections: dict) -> list:
+    return [name for name in sections if re.fullmatch(rules.PROOF_HEADING_RE, name)]
+
+
+def _holds_proof(body: str) -> bool:
+    """Is there an argument under a proof heading, once comments, wrappers and placeholders are gone?"""
+    body = re.sub(r"<!--[\s\S]*?-->|(?m:^[ \t]*%.*$)", "", body)
+    # between \begin{proof} and \end{proof} a % starts a comment; in the words of the package it is a per cent sign
+    body = re.sub(r"\\begin\s*\{(proof|document)\*?\}.*?(?:\\end\s*\{\1\*?\}|\Z)", lambda m: tt.active_source(m.group(0)),
+                  body, flags=re.S)
+    body = tt.blank_spans(body, tt.inactive_spans(body, comments=False))
+    body = re.sub(r"\\(?:begin|end)\s*\{(?:proof|document)\*?\}(?:\s*\[[^\]\n]*\])?", " ", body)
+    body = re.sub(r"\[([^\]\n]*)\]\([^)\s]*\)", r"\1", body)            # a link counts by its words
+    return not tt.no_argument(strip_md(re.sub(rules.PLACEHOLDER_RE, " ", body)))
 
 
 def _proof_body(sections: dict) -> str:
@@ -651,6 +664,23 @@ def check_writer_package(writer_result, present, status, verification, obligatio
     return findings
 
 
+def check_proof_present(sections, status, writer_result) -> list[Finding]:
+    """A package that claims a finished proof has to contain one: a complete ledger proves nothing by itself."""
+    if status not in (rules.STATUS_PROVABLE, rules.STATUS_WEAKEN) and writer_result != rules.WRITER_RESULT_DRAFTED:
+        return []
+    names = _proof_names(sections)
+    empty = [name for name in names if not _holds_proof(sections[name])]
+    if names and not empty:
+        return []
+    return [_struct(
+        "proof_missing",
+        "The package claims a finished proof but " + ("the section '%s' holds none." % empty[0] if empty else
+                                                      "has no Proof section with a proof in it."),
+        {"status": status, "writer_result": writer_result, "empty_sections": empty},
+        "Write the proof under '## Proof', or set the status to "
+        f"{rules.STATUS_NOT_JUSTIFIED} (writer packages: 'Writer result: {rules.WRITER_RESULT_BLOCKED}').")]
+
+
 def check_ledger_present(ledger_present, has_text, obligations, status) -> list[Finding]:
     findings = []
     if ledger_present and has_text and not obligations:
@@ -779,9 +809,9 @@ def _read_lf(p: Path) -> bytes:
 
 
 def compute_rules_digest() -> str:
-    """sha256 over the script body plus the rules file, both CRLF -> LF normalized."""
+    """sha256 over the script body and the files its rules come from, all CRLF -> LF normalized."""
     h = hashlib.sha256()
-    for p in (Path(__file__).resolve(), HERE / "proof_gap_scan_rules.py"):
+    for p in (Path(__file__).resolve(), HERE / "proof_gap_scan_rules.py", HERE / "tex_theorems.py"):
         h.update(_read_lf(p) if p.exists() else b"unknown")
         h.update(b"\0")
     return h.hexdigest()[:16]
@@ -801,6 +831,7 @@ def run_scan(args) -> tuple[list[Finding], dict]:
 
     writer_result, writer_present, writer_findings = parse_writer_result(sections)
     findings: list[Finding] = list(status_findings) + writer_findings
+    findings += check_proof_present(sections, status, writer_result)
     findings += check_ledger_present(ledger_present, has_text, obligations, status)
     findings += check_obligations(obligations, status)
     findings += check_bridges_defined(obligations, sections)

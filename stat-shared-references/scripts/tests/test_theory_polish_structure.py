@@ -403,6 +403,17 @@ class TextualTitleTest(unittest.TestCase):
         for title, saux in ((TITLE, None), ("Proof of Theorem 1", "\\newlabel{thm:S}{{S.1}{1}}\\newlabel{lem:d}{{S.1}{1}}\n")):
             self.assertNotIn("proof_title_unresolved", ids(self.draft(title, own, saux=saux)))
 
+    def test_an_unnumbered_repetition_does_not_disturb_the_numbers(self):
+        again = "\\newtheorem*{again}{Theorem 1 of the main text}\n\\begin{again}\n" + CLAIM + "\n\\end{again}\n"
+        self.assertNotIn("proof_title_unresolved", ids(self.draft("Proof of Theorem 1", again)))
+
+    def test_a_letter_in_the_supplements_numbers_separates_them(self):
+        own = res("theorem", "thm:S", "A local result, $s\\le 1$.") + proof(r"Proof of Theorem~\ref{thm:S}", "Direct.") \
+            + "\\begin{theorem}\nAnother, $u\\le 1$.\n\\end{theorem}\n" + proof(None, "Direct.")
+        saux = "\\newlabel{thm:S}{{S.1}{1}}\\newlabel{lem:d}{{S.1}{1}}\n"
+        self.assertNotIn("proof_title_unresolved", ids(self.draft("Proof of Theorem 1", own, saux=saux)))
+        self.unsettled(self.draft("Proof of Theorem 1", own, saux=saux.replace("S.1", "3")), "unlabeled")
+
     def test_sketch_empty_or_inactive_is_no_proof(self):
         for title, body in ((TITLE, "  "), ("Proof sketch of Theorem 1 of the main paper", r"By Lemma~\ref{lem:d}."),
                             (TITLE, r"\iffalse By Lemma~\ref{lem:d}. \fi")):

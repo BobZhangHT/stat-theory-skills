@@ -115,6 +115,16 @@ class IdentityTest(unittest.TestCase):
     def test_noop_has_no_findings(self):
         self.assertEqual(actionable(Case(BASE, BASE).run()), [])
 
+    def test_what_was_not_read_is_named(self):
+        switch = BASE.replace("\\begin{document}", "\\newif\\iflong\\longtrue\\begin{document}\\longfalse\\iflong A\\fi")
+        command = BASE.replace("\\begin{document}", "\\newcommand{\\more}{\\input{more}}\\begin{document}\\more")
+        for text, said in ((BASE.replace(END, "\\input{gone}" + END), "{gone}"), (switch, "\\iflong"), (command, "\\more")):
+            for before in (text, BASE):
+                found = [f for f in Case(before, text).run() if f.id == "source_not_read"]
+                self.assertEqual([(f.status, said in f.message, "Before" in f.message) for f in found],
+                                 [("REVIEW", True, False)], (said, before == text))
+            self.assertIn("Before the polish", next(f.message for f in Case(text, BASE).run() if f.id == "source_not_read"))
+
     def test_layout_only_edit_is_review(self):
         after = BASE.replace(r"with probability at least $1-\delta$,", r"with probability $\ge 1-\delta$,")
         f = Case(BASE, after).run()
@@ -1094,6 +1104,30 @@ class DraftModeTest(unittest.TestCase):
     def test_side_branch_fails_in_a_draft(self):
         f, _ = draft(BASE.replace(END, APPX + END))
         self.assertIn("supplement_orphan_unit", ids(f, "FAIL"))
+
+    def test_files_that_import_each_others_labels(self):
+        thm = THM.split("\\begin{proof}")[0]
+        proof = "\\begin{proof}[Proof of Theorem~\\ref{M-thm:main}]\nCombine Lemma~\\ref{lem:dev} with a union bound.\n\\end{proof}\n"
+        supp = PRE.split("\\begin{assumption}")[0] + "\\section{Proofs}\\label{sec:p}\n" + proof + LEM.replace("ass:tail", "M-ass:tail") + END
+        main = PRE + thm + "\nThe proofs are in Section~\\ref{S-sec:p} of the supplement.\n" + END
+        head = "\\newtheorem{theorem}"
+        f, ctx = draft(main.replace(head, "\\externaldocument[S-]{supp}\n" + head, 1),
+                       supp.replace(head, "\\externaldocument[M-]{main}\n" + head, 1))
+        self.assertEqual((ids(f, "FAIL"), ids(f, "REVIEW")), ([], []))
+        self.assertIn("labels_imported", ids(f, "INFO"))
+        f, _ = draft(main, supp)                        # without the import these references lead nowhere
+        self.assertIn("proof_title_unresolved", ids(f, "REVIEW"))
+
+    def test_a_map_may_name_the_file_of_an_imported_label(self):
+        thm = THM.split("\\begin{proof}")[0]
+        supp = ("\\externaldocument[M-]{main}\n" + PRE.split("\\begin{assumption}")[0] + LEM.replace("ass:tail", "M-ass:tail") + END)
+        f, _ = draft(PRE + thm + END, supp)
+        orphan = [x.message for x in f if x.id == "supplement_orphan_unit"]
+        self.assertEqual(len(orphan), 1)
+        self.assertIn("no proof of thm:main was found", orphan[0])
+        f, _ = draft(PRE + thm + END, supp, pmap={"relocations": {"main:thm:main": "supplement:lem:dev"}})
+        self.assertNotIn("supplement_orphan_unit", ids(f, "FAIL"))
+        self.assertNotIn("map_malformed", ids(f, "FAIL"))
 
     def test_style_signals_in_a_draft(self):
         f, _ = draft(BASE.replace("Combining Lemma", "Clearly, combining Lemma"))

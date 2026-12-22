@@ -31,8 +31,8 @@ The same paper can be cited at multiple sites in the same project, each with a d
 | Purpose | What the citation does | Axis-match requirement | Verification floor |
 |---|---|---|---|
 | `load_bearing` | Cited result is used as a step in a proof; depended on for a rate; invoked to obtain a property the current proof relies on. | All axes `match` / `compatible`. `same_family` or `partial` allowed only with documented bridge in the citing artifact. Zero `mismatch`. | `independently_checked` at high-stakes sites; `human_signed` on the main dependency chain. |
-| `benchmark_claim` | Cited result defines the bar being matched, exceeded, weakened, generalized, or separated from. Powers "first-to", "improves on", "matches asymptotically", "separates from" language in the contribution paragraph. | `primary_comparison_axis` is the headline axis being compared (e.g., rate, sample-size regime, probability mode). All `auxiliary_comparison_axes` (rate + probability mode + tail regime + sample-size regime are commonly co-claimed) are also explicitly checked; each is recorded as match / compatible / same_family / partial with documented bridge, or the benchmark claim is downgraded. | `independently_checked`. |
-| `comparative` | Cited result is the contrast being claimed (e.g., "we extend X from sub-Gaussian to sub-exponential"). The axis difference IS the contribution. | Exactly one axis difference, explicitly documented as the comparison; other axes match / compatible / same_family. | `independently_checked`. |
+| `benchmark_claim` | Cited result defines the bar being matched, exceeded, weakened, generalized, or separated from. Powers "first-to", "improves on", "matches asymptotically", "separates from" language in the contribution paragraph. | `primary_comparison_axis` is the headline axis being compared (e.g., rate, sample-size regime, probability mode). All `auxiliary_comparison_axes` (rate + probability mode + tail regime + sample-size regime are commonly co-claimed) are also explicitly checked; each is recorded as match / compatible, or as same_family / partial with a documented and verified bridge, or the benchmark claim is downgraded. | `independently_checked`. |
+| `comparative` | Cited result is the contrast being claimed (e.g., "we extend X from sub-Gaussian to sub-exponential"). The axis difference IS the contribution. | Exactly one axis difference, explicitly documented as the comparison; other axes match / compatible, or same_family / partial with a documented and verified bridge. A further difference without a bridge is disclosed and narrows the claim. | `independently_checked`. |
 | `technique_inheritance` | Methodological device is borrowed: leave-one-out argument, peeling, generic chaining, primal-dual witness, slicing, doubling, blocking, coupling. The cited paper's specific theorem may not be invoked; the proof device is. | Axis match NOT required (technique citations cross domains by nature). Cache must identify the inherited object explicitly. | `independently_checked` for the technique identification; `source_checked` is acceptable when the proof device is textbook. |
 | `standard_tool` | Invoking a well-known tool by name: Talagrand inequality, Bernstein's inequality, Hanson-Wright, Davis-Kahan, Sudakov-Fernique, Slepian, Le Cam two-point, Fano, Assouad, Hoeffding, McDiarmid, Cauchy-Schwarz beyond schema-exempt, Doob, Burkholder-Davis-Gundy, etc. The cited paper is the canonical source of the tool, not a specific result reused. | Axis match NOT required (tools cross settings). Cache must record which form of the tool is invoked (constants, dimensions, dependence). | `source_checked`. The tool's name + canonical form must match the entry. |
 | `lineage_positioning` | Cited paper anchors or names the theoretical line the current work continues, extends, refines, or departs from. The citation is the positioning claim ("we extend the line of X by ..."). | Same `theoretical_lineage.primary_line` OR cache entry's `role_in_literature` is `anchor` / `canonical_first` for the line. Axis match NOT required; lineage match is the weight. | `source_checked`. `independently_checked` when the lineage match itself is the contribution claim. |
@@ -68,8 +68,8 @@ elif purpose == benchmark_claim:
         (rate + probability mode + tail regime + sample-size regime
          are commonly co-claimed; each must be explicit)
     require each auxiliary axis verdict is recorded as
-        match / compatible / same_family / partial-with-bridge
-    if any auxiliary axis is mismatch:
+        match / compatible, or same_family / partial with a documented and verified bridge
+    if any auxiliary axis is mismatch, or lacks its bridge:
         the benchmark is downgraded to a partial comparative claim
         and the prose must reflect this
     require verification_state >= independently_checked
@@ -77,7 +77,8 @@ elif purpose == benchmark_claim:
 elif purpose == comparative:
     require exactly one axis difference; that difference IS the comparison being claimed
     require difference is recorded in the citing artifact
-    require other axes match / compatible / same_family
+    require other axes match / compatible, or same_family / partial with a documented and
+        verified bridge; disclose any further difference and narrow the claim to it
     require verification_state >= independently_checked
 
 elif purpose == technique_inheritance:
@@ -241,6 +242,8 @@ The verification floor depends on both the citation site and the citation purpos
 
 If the required floor is not met, the skill emits the verification-request prompt defined in `cache-verification-states.md`. No silent upgrade.
 
+`cache_queue_lint.py` reads the project's lock manifest: while drafting it gates `load_bearing`, `benchmark_claim`, `comparative` and `attribution` rows and counts the others, and with `--require-signed` it checks the sign-off row above for every purpose. It does not know the decision site, so the floors that depend on it stay with the skill.
+
 ## `cited_results.lock.md` Schema
 
 The project-side pin manifest records, per citation site, what evidence the decision rests on. Schema:
@@ -255,8 +258,8 @@ generator: stat-paper-write v1.x.x
 
 | Citation site | Reference | Citation purpose | Role in literature | Role relative to current paper | Source version at decision | Entry hash at decision | Verification level at decision | Axis or lineage bridge recorded | Decision date |
 |---|---|---|---|---|---|---|---|---|---|
-| `REPAIR_PLAN.md#I-03` | `paper:bickel_levina_2008#thm_1` | `load_bearing` | `anchor` | `direct_anchor` | `arxiv:0803.4067v2` | `sha256:abc...` | `independently_checked` | `tail_condition: sub_gaussian -> sub_exponential bridge via Lemma A.4 (PATCHES.md Patch-7)` | 2026-05-15 |
-| `CLAIM_SUPPORT_MAP.md#CS-04` | `paper:bickel_levina_2008#thm_1` | `lineage_positioning` | `anchor` | `lineage_predecessor` | `arxiv:0803.4067v2` | `sha256:abc...` | `source_checked` | `mismatch on sparsity_class (bandable vs Toeplitz) is intentional; primary_line: high_dim_covariance_regularization matches` | 2026-05-15 |
+| `REPAIR_PLAN.md#I-03` | `paper:bickel_levina_2008#thm_1` | `load_bearing` | `anchor` | `direct_anchor` | `arxiv:0803.1909v1` | `sha256:abc...` | `independently_checked` | `tail_condition: Gaussian (Theorem 1 as stated) -> sub_exponential bridge via Lemma A.4 (PATCHES.md Patch-7)` | 2026-05-15 |
+| `CLAIM_SUPPORT_MAP.md#CS-04` | `paper:bickel_levina_2008#thm_1` | `lineage_positioning` | `anchor` | `lineage_predecessor` | `arxiv:0803.1909v1` | `sha256:abc...` | `source_checked` | `mismatch on sparsity_class (bandable vs Toeplitz) is intentional; primary_line: high_dim_covariance_regularization matches` | 2026-05-15 |
 | `CLAIM_SUPPORT_MAP.md#CS-05` | `paper:talagrand_1996#chaining_main` | `technique_inheritance` | `technique_source` | `technique_donor` | `published:1996` | `sha256:def...` | `independently_checked` | `inherited device: generic chaining for sub-Gaussian processes; gamma_2 functional` | 2026-05-20 |
 | `PRIOR_WORK_MATRIX.md#row-3` | `paper:tibshirani_1996#lasso_main` | `lineage_positioning` | `canonical_first` | `lineage_predecessor` | `published:1996` | `sha256:ghi...` | `source_checked` | `primary_line: lasso_l1_recovery; design assumptions differ` | 2026-05-21 |
 | `STAT_PAPER_PLAN.md#contribution_para` | `paper:cai_zhang_2010#thm_2` | `benchmark_claim` | `refinement` | `benchmark` | `published:2010` | `sha256:jkl...` | `independently_checked` | `benchmark axis: rate constant; our rate matches their order with explicit constant` | 2026-05-21 |

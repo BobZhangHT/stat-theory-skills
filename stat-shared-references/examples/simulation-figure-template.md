@@ -54,7 +54,7 @@ figure; some need figures not on this list.
 
 | Claim being supported | Figure type | Notes |
 |---------------------|-------------|-------|
-| Rate of convergence | Log-log loss vs n, with theory reference slope and MC bands | Add normalized-loss leveling-off plot as a sanity check |
+| Rate of convergence | Exact rate: log loss vs $\log r_n$ with the claimed slope and MC bands. Upper bound: quantiles of error$/r_n$ vs n | Add the normalized loss for an exact rate |
 | Limiting distribution | QQ plot of studentized pivot vs N(0,1) | Plus density / ECDF comparison |
 | Coverage of CIs | Empirical coverage vs n with Wilson CIs and nominal dashed line | Add interval-length plot |
 | Test size and power | Size vs n; power curve vs local alternative | Reference at nominal α |
@@ -72,6 +72,7 @@ A point estimate plot without uncertainty is not publishable.
 ```python
 import matplotlib.pyplot as plt
 import matplotlib as mpl
+import numpy as np
 
 # Stat-journal style setup
 mpl.rcParams.update({
@@ -99,11 +100,11 @@ OKABE_ITO = ['#E69F00','#56B4E9','#009E73','#F0E442',
 
 fig, ax = plt.subplots(figsize=(3.5, 2.8))  # single-column-friendly
 
-# Plot data
+# Plot data with 95% Monte Carlo intervals; the standard error of log(MSE) is MCSE / MSE
 for i, method in enumerate(methods):
-    ax.plot(log_n, log_mse[method],
-            color=OKABE_ITO[i], marker='os^DvX'[i], linestyle='-',
-            label=method)
+    ax.errorbar(log_n, np.log(mse[method]), yerr=1.96 * mcse[method] / mse[method],
+                color=OKABE_ITO[i], marker='os^DvX'[i], linestyle='-', capsize=2,
+                label=method)
 
 # Theoretical slope reference
 ax.plot(log_n, theoretical_intercept - 1.0*log_n,
@@ -128,14 +129,21 @@ plt.close(fig)
 \begin{figure}[t]
   \centering
   \includegraphics{figures/E1_rate.pdf}
-  \caption{Empirical MSE versus sample size for the proposed estimator and two
-  baselines (oracle and MLE). DGP: $X_i \stackrel{iid}{\sim} N(\theta^*, 1)$ with
-  $\theta^* = 0.5$; $d=5$ fixed; $B=500$ Monte Carlo replications per cell.
-  The dashed line shows the theoretical rate $n^{-1}$ (slope $-1$) predicted by
-  Theorem~1. The fitted slope for the proposed estimator is $-1.02$
-  (95\% CI: $[-1.08, -0.97]$), confirming the theoretical rate.}
+  \caption{Mean squared error against sample size for the proposed estimator, the maximum
+  likelihood estimator and the oracle, on logarithmic axes. Bars are 95\% Monte Carlo intervals.
+  The dashed line has slope $-1$.}
   \label{fig:E1-rate}
 \end{figure}
+```
+
+The caption says what is plotted: content, panels, units and uncertainty. The design and the reading go
+into the paragraph that cites the figure:
+
+```latex
+The data are independent $N(\theta^*, I_5)$ with [value of $\theta^*$], and each cell uses [B] replications.
+Theorem~1 gives the exact rate $n^{-1}$ for the mean squared error. For the proposed estimator $n$ times
+this error varies by a factor of at most [1.2] over the grid, inside the factor of [1.26] set in advance, and
+the fitted slope is $-1.02$ (95\% interval $-1.08$ to $-0.97$; Figure~\ref{fig:E1-rate}).
 ```
 
 ### 4E: Pre-export checklist (run before saving every figure)

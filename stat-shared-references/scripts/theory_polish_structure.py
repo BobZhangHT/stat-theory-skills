@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Optional
 
 import proof_index as pi
+import tex_theorems as tt
 import theory_polish_check_rules as rules
 import theory_polish_scope as scope
 
@@ -81,37 +82,9 @@ def claimed_kind(title: str) -> Optional[str]:
 
 
 def numbering_problem(num: dict, kind: Optional[str], where: str) -> Optional[str]:
-    """Why the printed numbers of a document cannot be used, or None when nothing speaks against them.
-
-    num is Side.numbering[role]: units [(kind, label or None, starred)] in source order, aux, stale,
-    labels, dup. These are consistency checks, not a proof that the .aux is current: the workflow
-    compiles before it runs the checker. An .aux older than its source, a result without a number,
-    numbers that do not rise, a label that is gone or doubled, or an unlabeled result of this kind
-    (which may have shifted the others) each withhold the credit."""
-    units, aux, stale, labels, dup = num["units"], num["aux"], num["stale"], num["labels"], num["dup"]
-    if not aux:
-        return f"pass the freshly compiled .aux of the {where}"
-    if stale:
-        return f"the .aux of the {where} is older than its source; compile and pass it again"
-    old = f"the .aux of the {where} does not match its source; compile and pass it again"
-    last: dict = {}
-    for k, lab, starred in units:
-        if (k not in pi.rules.PROOF_TARGET_KINDS and k != kind) or starred or not lab:
-            continue
-        if not aux.get(lab) or lab in dup:
-            return old
-        m = re.fullmatch(r"([A-Z]?[.\-]?)(\d+(?:\.\d+)*)", aux[lab])
-        if m:
-            v = (m.group(1), [int(x) for x in m.group(2).split(".")])
-            if k in last and v[0] == last[k][0] and v[1] <= last[k][1]:
-                return old
-            last[k] = v
-    prefixes = {lab.split(":", 1)[0] for k, lab, _s in units if lab and ":" in lab and k in pi.rules.PROOF_TARGET_KINDS}
-    if any(lab.split(":", 1)[0] in prefixes and lab not in labels for lab in aux if ":" in lab and "@" not in lab):
-        return old
-    if any(k == kind and not lab and not starred for k, lab, starred in units):
-        return f"the {where} has an unlabeled {kind}; label it so that the numbers can be checked"
-    return None
+    """tex_theorems.numbering_problem for a Side.numbering entry: why the printed numbers of a document
+    cannot be used, or None when nothing speaks against them."""
+    return tt.numbering_problem(num, kind, where, pi.rules.PROOF_TARGET_KINDS)
 
 
 def number_of(S, role: str, label: str, kind: Optional[str] = None) -> Optional[str]:
@@ -136,7 +109,7 @@ def textual_proofs(doc, main: dict, local: dict) -> list:
         m, ref = _CLAIMS_RE.search(t), re.search(r"\\[a-zA-Z]*ref\b", t)
         if not m or (ref and ref.start() < m.start()):          # the owner is named by \\ref, or not at all
             continue
-        if re.search(pi.rules.SKETCH_TITLE_RE, t):              # attributed to nothing, proves nothing
+        if tt.SKETCH_TITLE_RE.search(t):              # attributed to nothing, proves nothing
             out.append((sp, after, None, None))
             continue
         kind, num = kind_of_word(m.group(1)), m.group(2).upper()
@@ -149,7 +122,7 @@ def textual_proofs(doc, main: dict, local: dict) -> list:
             return bool(labs), why, [f"{role}:{lab}" for lab in labs if lab and side["aux"].get(lab) == num]
         has_m, why_m, hit_m = look(main, "main paper", "main")
         has_l, why_l, hit_l = look(local, "supplement", "supplement")
-        if marked or (has_m and not has_l):
+        if marked or (has_m and (not has_l or tt.numbered_apart(local, kind, num))):
             why, hits = why_m, hit_m
         elif has_l and (not has_m or (num.startswith("S") and not hit_m)):       # S.n is the supplement's by convention
             why, hits = why_l, hit_l

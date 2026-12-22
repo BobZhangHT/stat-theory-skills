@@ -57,9 +57,16 @@ The skill defaults to STRICT. Downgrade to BASIC only with explicit user opt-in
 - **Bitwise identical reruns**: every replicate produces exact same numbers.
   Requires fixed thread counts (`OMP_NUM_THREADS=1` etc.), fixed BLAS/MKL version,
   fixed library versions. Often only achievable inside a container.
-- **Statistically equivalent reruns**: aggregate metrics agree to within MCSE
-  across reruns; individual replicates may differ due to BLAS / library updates.
-  More realistic for long-lived projects.
+- **Statistically equivalent reruns**: aggregate metrics agree as well as Monte Carlo error
+  allows; individual replicates may differ due to BLAS / library updates. More realistic for
+  long-lived projects. How to judge it depends on the rerun:
+  - *Independent seeds*: judge the difference by its own standard error,
+    `sqrt(se1**2 + se2**2)`, about 1.4 times either one when both runs are equally precise. Agreement within
+    twice that value is the check for one metric; split the level when many metrics are compared.
+    "Within one MCSE" is no check: about half of all correct reruns fail it.
+  - *Same seeds*: check first that both runs drew the same data (RNG algorithm and version, sampling
+    code). Only numerical differences remain then, so set a numerical tolerance in advance
+    (e.g. relative error 1e-6) and look into anything larger.
 
 State the target in `simulation/README.md`. The default for STRICT tier is
 statistically equivalent; for PUBLICATION tier, bitwise identical is preferred.
@@ -68,11 +75,16 @@ statistically equivalent; for PUBLICATION tier, bitwise identical is preferred.
 - **Hierarchical RNG**: NEVER use `master_seed * 10000 + n_idx * 100 + rep` arithmetic
   — it has collision risk and breaks under parallel chunking. Use:
   ```python
-  ss = np.random.SeedSequence(master_seed)
-  child_seeds = ss.spawn(n_cells * B)  # one independent stream per (cell, replicate)
-  rng_for_cell_rep = np.random.default_rng(child_seeds[cell_idx * B + rep])
+  # one independent stream per (cell, replicate) pair
+  ss = np.random.SeedSequence(master_seed, spawn_key=(cell_index, rep))
+  rng = np.random.default_rng(ss)
   ```
-  In R, use `RNGkind("L'Ecuyer-CMRG")` and store the state per replicate.
+  The key is the pair, not `cell_index * B + rep`: with that number, raising B gives every cell but
+  the first new streams, and old replicates can no longer be extended. `cell_index` is an integer that
+  the manifest assigns once and never reuses, so adding cells changes nothing either. It is not the
+  hash `cell_id`: after a code fix the cell has a new `cell_id` and still sees the same data.
+  In R, use `RNGkind("L'Ecuyer-CMRG")` with one stream per cell (`parallel::nextRNGStream`) and one
+  substream per replicate (`parallel::nextRNGSubStream`), and store the state per replicate.
   RECORD the RNG algorithm + version in result files.
 - **Parallel determinism**: joblib/future are SCHEDULERS only. They do not by themselves
   guarantee reproducibility:
@@ -185,8 +197,8 @@ For deep stress tests, MC cost can balloon. Tactics:
 
 | Edge case | Issue | Required adjustment |
 |-----------|-------|---------------------|
-| **Rare events / tail risk** | B=1000 gives 50 rare events at p=0.05; too noisy | Use importance sampling or stratified resampling; OR scale B to ≥ 10/p_target |
-| **Randomized algorithms** | Method has its own RNG | Use a second hierarchical RNG layer for algorithm randomness; record both seeds per replicate |
+| **Rare events / tail risk** | The relative error of an estimated probability p is √((1−p)/(pB)); B=1000 at p=5×10⁻⁴ expects half an event | For a relative error ε use B ≥ (1−p)/(pε²): at p=5×10⁻⁴ and ε=10%, about 200,000. Or use importance sampling and report its effective sample size |
+| **Randomized algorithms** | Method has its own RNG | Give the algorithm its own stream, `spawn_key=(cell_index, rep, 1)`; record both seeds per replicate |
 | **No closed-form ground truth** | Estimand `θ* = E[g(X)]` is itself unknown | Run a one-time HIGH-B benchmark to estimate θ* with negligible error; treat it as ground truth (note its MCSE in the report) |
 | **Long-running estimators** | Each rep takes minutes/hours | Time-budget per cell; checkpoint partial results; cluster jobs |
 | **Adaptive/sequential procedures** | State evolves across observations | DGP must support sequential generation; replication keys both the data and any algorithm randomness |

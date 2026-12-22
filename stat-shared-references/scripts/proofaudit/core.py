@@ -3,15 +3,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import localcheck, schemas
+from . import localcheck, prose, schemas
 from .codec import canonical_sha256, parse_json_strict, sha256_bytes
 from .errors import GateError, StaleError, UsageError, WaitError
 from .freeze import SCRIPTS_DIR, check_fresh
 from .registry import ENUMS
 from .store import UNANCHORED_NOTE
-from .tex_index import statement_context_sha
-from .state import (ADVANCE_TARGETS, blocking_calls, check_transition, derive_result_verdict, input_receipt_ok,
-                    is_open, main_ids)
+from .tex_index import open_cycles, statement_context_sha
+from .state import (ADVANCE_TARGETS, blocking_calls, check_transition, cycle_issues, input_receipt_ok, is_open, main_ids,
+                    verdict_drift)
 
 
 # ---------------------------------------------------------------- run options (anchor policy, main labels)
@@ -205,7 +205,7 @@ def refreeze_pending(ws):
 
 
 STATEMENT_STALE_CAUSES = ("macro_or_definition_used_in_statement_changed", "stale_all",
-                          "statement_cites_a_label_inside_a_changed_proof")
+                          "statement_cites_a_label_inside_a_changed_proof", "condition_in_prose_changed")
 
 
 def _check_gate_carry_over(ws, tx, unit_id, res):
@@ -275,16 +275,16 @@ def advance(ws, unit_id, to):
             if probs:
                 raise GateError("CHECKING -> CHECKED needs a valid local check (record --kind local-check): %s"
                                 % "; ".join(probs), unmet=probs)
-            res["local_check_status"] = ws.read_json("local_check", unit_id=unit_id)["verification_status"]
+            res.update(localcheck.result_fields(ws.read_json("local_check", unit_id=unit_id)))
         if to == "STATEMENT_FROZEN" and frm == "GATE_REJECTED":
             raise GateError("record a corrected canonical object instead (record --kind statement-gate)")
         if to == "GATE_PASSED":
             _check_gate_carry_over(ws, tx, unit_id, res)
             res["stale"] = False
-            res["local_check_status"] = None
+            res.update(localcheck.NO_CHECK)
         if frm == "STALE" and to == "STATEMENT_FROZEN":
             res["stale"] = False
-            res["gate_trace_bound"], res["local_check_status"] = False, None
+            res.update(localcheck.NO_CHECK, gate_trace_bound=False)
             st = ws.read_json("statement", unit_id=unit_id)
             st["gate"] = {"status": "UNREVIEWED", "review_call_id": None, "reviewed_statement_sha256": None,
                           "reviewed_verbatim_sha256": None}
@@ -362,6 +362,13 @@ def resume(ws):
                                   else "no blind retry: inspect trace; review-begin --supersedes %s or "
                                        "finalize-result --as-unfinished" % c["call_id"])},
                 "reason": "waiting on external reviewer/user", "blocking": [x["call_id"] for x in blk]}, 5
+    changed = prose.pending(ws)
+    if changed:
+        return {"next": {"command": "record --kind prose-change",
+                         "hint": "say which results each changed condition affects (affects: unit ids, or \"all\"), or "
+                                 "give affects [] and the reason why none"},
+                "reason": "conditions in the running text changed since the last freeze",
+                "prose_changes": [prose.shown(c) for c in changed]}, 5
     for u, r in sorted(results["results"].items()):
         if r["auditable"] and r["workflow_state"] not in ("FINALIZED", "SUPERSEDED"):
             nxt = {"command": NEXT_BY_STATE.get(r["workflow_state"], "?"), "unit_id": u, "state": r["workflow_state"]}
@@ -375,6 +382,12 @@ def resume(ws):
             return out, 0
     run = ws.load("run")
     if run["phase"] != "FINALIZED":
+        from .reviews import undisposed_findings            # a review can return after the verdict
+        left = [f for u in sorted(results["results"]) for f in undisposed_findings(calls, ws.load("issues"), u)]
+        if left:
+            return {"next": {"command": "record --kind issue", "hint": "give each finding a disposition (finding_refs); "
+                             "then finalize-audit says which verdicts no longer follow"},
+                    "reason": "reviewer findings without a disposition", "findings": left}, 0
         return {"next": {"command": "report-data / report-record / factcheck-* (if assurance=submission), "
                                     "then finalize-audit"}, "reason": "all results terminal"}, 0
     return {"next": None, "reason": "audit finalized"}, 0
@@ -434,8 +447,9 @@ def validate(ws, scope="all"):
             if i["consumer_unit_id"] not in units:
                 errs.append("%s: unknown consumer %s" % (i["input_id"], i["consumer_unit_id"]))
             if i["verification_status"] in ("INDEPENDENTLY_CHECKED", "EXACT_STATEMENT_CHECKED")                     and not input_receipt_ok(i, calls, i["verification_status"]):
-                errs.append("%s: %s without a valid input-check receipt (input-review bound to the consumer unit, "
-                            "input id and current statement hash)" % (i["input_id"], i["verification_status"]))
+                errs.append("%s: %s without a valid input-check receipt (input-review bound to the consumer unit, input "
+                            "id and current statement hash, and no later review that rejects the input)"
+                            % (i["input_id"], i["verification_status"]))
         live_units = [u for u, r in results["results"].items() if r["auditable"] and r["workflow_state"] != "SUPERSEDED"]
         if live_units and not results.get("main_result_ids"):
             warns.append("main_result_ids is empty: every issue axis_b defaults to GLOBAL; register headline "
@@ -445,16 +459,23 @@ def validate(ws, scope="all"):
             if r["auditable"] and r["workflow_state"] in ("CHECKED", "REVIEW_PENDING", "REVIEWED", "FINALIZED"):
                 for e in localcheck.problems(ws, results, graph_doc, issues, inputs, u):
                     errs.append("%s: local check: %s" % (u, e))
+        rings = open_cycles(graph_doc, ws.load("semantic_edges"))
+        for u, had, now, why in verdict_drift(results, issues, inputs, calls, ws.load("run").get("assurance"), rings):
+            errs.append("%s: stored verdict %s drifted from derived %s (%s): advance --to STALE and audit it again"
+                        % (u, had, now, "; ".join(why)))
+        rings = [r for r in rings if not cycle_issues(r, issues)]
+        if rings:
+            warns.append("proofs that rest on one another: %s (record a citation that only names the other result as "
+                         "edge type mention_only, or the issue CIRCULAR_DEPENDENCY)" % rings)
+        if prose.pending(ws):
+            warns.append("changed conditions of the running text await a decision (record --kind prose-change): %s"
+                         % ", ".join(c["change_id"] for c in prose.pending(ws)))
         for u, r in results["results"].items():
-            if r["workflow_state"] == "FINALIZED" and r["auditable"]:
-                v, _ = derive_result_verdict(u, results, issues, inputs, calls, ws.load("run").get("assurance"))
-                if v != r["verdict"]:
-                    errs.append("%s: stored verdict %s drifted from derived %s (re-finalize)" % (u, r["verdict"], v))
             if r["workflow_state"] in ("REVIEW_PENDING",) and not blocking_calls(calls, u):
                 errs.append("%s: REVIEW_PENDING without a pending call" % u)
         g = ws.load("graph")
         if g.get("cycles"):
-            warns.append("dependency cycles: %s" % g["cycles"])
+            warns.append("citation cycles: %s" % g["cycles"])
         if g.get("undefined_refs"):
             warns.append("%d undefined ref(s)" % len(g["undefined_refs"]))
         # generated files must be UTF-8 / LF / no BOM
@@ -480,7 +501,7 @@ def validate(ws, scope="all"):
             except GateError as exc:
                 errs.append(exc.message)
         fc, cand = ws.read_json("report_factcheck"), ws.p("report_candidate")
-        if ws.p("final_report").exists():
+        if ws.p("final_report").exists() and ws.load("run").get("phase") == "FINALIZED":      # else it is the last round's report
             if not cand.exists() or ws.p("final_report").read_bytes() != cand.read_bytes():
                 errs.append("FINAL_REPORT.md differs from FINAL_REPORT.candidate.md")
             if fc is None or fc["candidate_sha256"] != sha256_bytes(cand.read_bytes()):

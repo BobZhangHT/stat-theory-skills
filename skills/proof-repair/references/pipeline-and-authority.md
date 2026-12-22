@@ -65,9 +65,9 @@ below), so this skill never edits the paper.
   4. A `PAPER_CITATION` input cannot reach independent verification until `quote-record` exists: it
      stays `LOCAL_EXCERPT_ONLY` or `NOT_CHECKED`, and a repair that depends on it is conditional.
   5. `--engine` is not yet implemented in the CLI; do not pass or mention a switch.
-- **Commands.** `SKILLS_DIR = C:\Users\yguo12\.claude\skills`. In prose `proofaudit <sub>` means
-  `uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" <sub>`;
-  code blocks spell it out. Never bare `python` (Store stub), never script paths relative to this file,
+- **Commands.** `SKILLS_DIR = $HOME/.claude/skills`. In prose `proofaudit <sub>` means
+  `uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" <sub>`;
+  code blocks spell it out. Never bare `python`, never script paths relative to this file,
   every `--workspace` absolute. The repair-side commands are not yet implemented in the CLI; see the Implementation status bullet above and `proof-audit-schema.md` section 11. Vocabulary: `../../stat-shared-references/proof-audit-schema.md`; roles and
   repair flow: `proof-audit-protocol.md`; Codex calls: `proof-review-protocol.md`.
 - **Resume.** Repair progress (per-issue phase, call states, patch states) is written through the CLI
@@ -98,8 +98,8 @@ uses it. A repair must not fix correctness while regressing readability.
 
 Parse `$ARGUMENTS` to find the workspace (an absolute path to the paper root that holds `audit/`).
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" status --workspace "C:\abs\paper-root" --json
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" status --workspace "/abs/paper-root" --json
 ```
 
 Require: a finalized audit (`FINAL_REPORT`) and an `audit-baseline` snapshot ID (`/proofcheck` creates it
@@ -110,7 +110,7 @@ order (logical names):
 2. `issues` (view `issue_log_md`) - original issues with axes, computed severity, responsibility, certificate refs
 3. `graph` and `invalidation` data
 4. `assumptions` and the registry `assumptions.lock.md` (read-only here)
-5. `check_plan` - proof architecture understanding
+5. `execution_order` - the results, dependencies first
 6. each unit's `local_check`
 
 If there is no finalized audit, tell the user to run `/proofcheck` first (a sketch no longer blocks the
@@ -123,11 +123,11 @@ ladder (Step 3) and the statement diff decide the class and level.
 
 ### 0B. Detect Reference Mode (HARD GATE before any LaTeX patch)
 
-Read the `reference_mode` the index step recorded (`proofaudit index` wraps `proof_index.py`; run
-`proofaudit index --workspace ABS` again if the source has changed since the freeze) and record it in
-the repair run and in the generated `REPAIR_PLAN.md`. In Mode B (two-file main + supplement, standard at
-JASA / AoS / Biometrika / JRSS-B) `\ref{}` does not resolve across files, so every cross-file
-citation must be a hard-coded number ("Lemma S.3", "Theorem 2.1 of the main text").
+Read the `reference_mode` that `proofaudit index --workspace ABS` prints and record it in the repair run
+and in the generated `REPAIR_PLAN.md`. In Mode B (two-file main + supplement, standard at
+JASA / AoS / Biometrika / JRSS-B) `\ref{}` does not resolve across files, so a cross-file
+citation is a hard-coded number ("Lemma S.3", "Theorem 2.1 of the main text"), or an imported label where
+the paper uses the `xr` package.
 
 Modes, detection, the record format, and patch-renumbering discipline:
 `../../stat-shared-references/reference-mode-protocol.md`.

@@ -13,8 +13,7 @@
 > reviewer's memory from Phase 1 → Phase 3 via `codex-reply` so the reviewer can
 > check whether a fix actually closed the gap it flagged. An external timer
 > re-enters from the top each tick, starting a fresh thread and losing that
-> memory. Schedule the *external wait that precedes it*, not the verdict. See
-> [`shared-references/external-cadence.md`](../../shared-references/external-cadence.md).
+> memory. Schedule the *external wait that precedes it*, not the verdict.
 
 Systematically verify a mathematical proof via independent cross-model adversarial review and record
 the findings, with proof-obligation accounting, in the shared `proofaudit` workspace.
@@ -30,9 +29,9 @@ not prevented). The audit is cooperative and honest-executor (no broker, no prov
 `SELF_ATTESTED_TRACE_BOUND`), so a submission `PASS` is not tamper-resistant. Your structured output goes to
 `audit/inbox/` through `capture --stdin` and is entered with `record`.
 
-**Commands.** `SKILLS_DIR = C:\Users\yguo12\.claude\skills`. In prose `proofaudit <sub>` means
-`uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" <sub>`;
-use the full line in code blocks, absolute `--workspace` paths, never bare `python` (Store stub) and
+**Commands.** `SKILLS_DIR = $HOME/.claude/skills`. In prose `proofaudit <sub>` means
+`uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" <sub>`;
+use the full line in code blocks, absolute `--workspace` paths, never bare `python` and
 never SKILL-relative script paths. Specifications: `../../stat-shared-references/proof-audit-schema.md`
 (vocabulary and objects), `proof-audit-protocol.md` (roles, state, repair flow),
 `proof-review-protocol.md` (every Codex call: fixed `gpt-6.3-astra` + `medium`, fresh threads, path-only
@@ -84,7 +83,7 @@ A unit/cluster passes when `finalize-result` derives `AUDIT_PASS` (displayed `AU
 3. every big-O/Theta/o statement has a declared parameter dependence and uniformity scope;
 4. the counterexample pass was executed for every key lemma (candidates logged even if none found) and
    for every INVALID/S0 candidate;
-5. every load-bearing input is `INDEPENDENTLY_CHECKED` (otherwise the verdict is
+5. every load-bearing input is `EXACT_STATEMENT_CHECKED` or `INDEPENDENTLY_CHECKED` (otherwise the verdict is
    `AUDIT_PASS_CONDITIONAL`, exported as `WARN`), and no review call is `PENDING`/`TIMEOUT`.
 
 ---

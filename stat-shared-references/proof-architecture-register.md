@@ -89,9 +89,9 @@ Which results count as main is never inferred from the TeX; list them explicitly
 
 ## Commands
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proof_architecture_check.py" --register PROOF_ARCHITECTURE.md --stage plan
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proof_architecture_check.py" --register PROOF_ARCHITECTURE.md --stage draft --lock papers/<project>/cited_results.lock.md
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proof_architecture_check.py" --register PROOF_ARCHITECTURE.md --stage plan
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proof_architecture_check.py" --register PROOF_ARCHITECTURE.md --stage draft --lock "papers/<project>/cited_results.lock.md"
 ```
 
 Packages are discovered recursively under the register's directory: any `proof_package*.md`, in

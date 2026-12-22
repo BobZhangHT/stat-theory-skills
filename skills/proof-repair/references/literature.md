@@ -15,7 +15,7 @@ Full procedure — cache-consult, query formulation, the three parallel venue-aw
 searches, the credibility-weighted ranking table, tier-proportional verification, cache
 write-back, lock-manifest append, and the no-good-reference fallback:
 `../../stat-shared-references/repair-literature-protocol.md`. Venue tier lists are rule data
-in `stat-shared-references\scripts\venue_tiers.py` (under `SKILLS_DIR`).
+in `stat-shared-references/scripts/venue_tiers.py` (under `SKILLS_DIR`).
 
 Hard gates for this step:
 

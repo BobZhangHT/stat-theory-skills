@@ -12,7 +12,7 @@ Layout
                           expected outcomes (clean => no defect; mutated => defect class).
 - `probe_inputs/<case>.clean.json` / `.mutated.json`   structured probe payloads.
 - `manifest.json`         SHA-256 of every template, spec and probe input (LF-normalised).
-                          Regenerate with `theory_benchmark.py build-manifest --suite <this dir>`.
+                          Regenerate with `theory_benchmark.py build-manifest --suite "<this dir>"`.
 - `kappa/`                placeholder: public KAPPA regression cases will be added by the lead (non-blind).
 - `classical/`            unused for now.
 
@@ -42,7 +42,7 @@ Where a probe cannot express the defect exactly (t04, t05, t06, t07, t08) the pa
 encoding (an instance check or a use-point record).
 
 Workflow
-1. `uv run python theory_benchmark.py prepare --suite <this dir> --out <work>/bench --seed N`
+1. `uv run python "$HOME/.claude/skills/stat-shared-references/scripts/theory_benchmark.py" prepare --suite "<this dir>" --out "<work>/bench" --seed 1`
    -> `<work>/bench/cases/U01.tex ...`, `<work>/bench/probes/`, key at `<work>/bench_key/key.json`
    (sibling directory; never expose it to the agent under test).
 2. Report A: `run-tools --cases <work>/bench/cases --out <work>/res` then

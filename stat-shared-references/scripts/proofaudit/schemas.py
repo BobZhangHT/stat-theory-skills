@@ -50,12 +50,12 @@ class _Chk:
         v = self.obj[name]
         if v is None and not required:
             return None
-        if isinstance(v, bool) and bool not in types:
+        if isinstance(v, bool) and bool not in types:       # an error, and nothing that a caller could go on with
             self.err("%r must not be boolean" % name)
-            return v
+            return None
         if not isinstance(v, types):
             self.err("%r has wrong type (%s)" % (name, type(v).__name__))
-            return v
+            return None
         if enum is not None and v not in enum:
             self.err("%r=%r not in %s" % (name, v, enum))
         if pattern is not None and isinstance(v, str) and not pattern.match(v):
@@ -65,12 +65,14 @@ class _Chk:
         return v
 
     def str_list(self, name, required=True):
+        """The list, or None when it is absent or no list of strings (which is an error then)."""
         v = self.field(name, (list,), required)
-        if isinstance(v, list):
-            for i, x in enumerate(v):
-                if not isinstance(x, str):
-                    self.err("%s[%d] must be a string" % (name, i))
-        return v
+        if not isinstance(v, list):
+            return None
+        bad = [i for i, x in enumerate(v) if not isinstance(x, str)]
+        for i in bad:
+            self.err("%s[%d] must be a string" % (name, i))
+        return None if bad else v
 
     def unknown(self, allowed):
         extra = sorted(set(self.obj) - set(allowed))
@@ -316,7 +318,7 @@ def validate_issue_record(rec):
     body = {kk: vv for kk, vv in rec.items() if kk not in ("issue_id", "created_event_seq", "repair_status",
                                                          "history", "mechanical_origin", "generated_by",
                                                          "fix_event_seq", "fixed_from", "closed_by", "waived_by",
-                                                         "axis_b_basis",
+                                                         "waived_cycles", "axis_b_basis",
                                                          "impact_basis_sha256")}
     if "impact_basis_sha256" in rec and not (isinstance(rec["impact_basis_sha256"], str)
                                              and SHA_RE.match(rec["impact_basis_sha256"])):

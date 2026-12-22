@@ -19,8 +19,8 @@ overwrite each other). Every package must satisfy these before the repair advanc
 
 - Its obligations are typed (`CLOSED-LOCAL` / `CLOSED-CITED` / `BLOCKED`) and it passes the linter:
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proof_gap_scan.py" --proof "C:\abs\paper-root\audit\07_repairs\I-0007\proof_package.md"
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proof_gap_scan.py" --proof "/abs/paper-root/audit/07_repairs/I-0007/proof_package.md"
 ```
 
 - It carries `Verification: Not checked` and `Writer result: DRAFTED_COMPLETE | BLOCKED`. It cannot be called `Verified`; a clean lint means the

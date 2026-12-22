@@ -20,7 +20,7 @@ Run on Claude Opus (`/model opus`). Takes a finished `/proofcheck` audit (final 
 Pipeline: `/proofcheck` -> (explicit user request) -> this skill -> `/proof-writer` (inside Run order step 8 (legacy section 5B) only) -> `/proofcheck --post-repair`.
 This release only proposes: patches are never applied by this skill. Output is a legacy, non-authoritative
 proposal headed `NON-AUTHORITATIVE PROPOSAL`.
-`proofaudit <sub>` = `uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" <sub>`; absolute `--workspace`, never bare `python`.
+`proofaudit <sub>` = `uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" <sub>`; `python3` where `uv` is missing or refuses the command, never bare `python`; absolute `--workspace`.
 
 ## Hard rules (never skip)
 
@@ -36,7 +36,7 @@ proposal headed `NON-AUTHORITATIVE PROPOSAL`.
 - Repair Priority Ladder is a hard gate: Phase A (L1-L3) exhausted before L4/L5; L4/L5 changes need an Assumption-Extension / Weaken-Claim Change Log, else demoted to L6; level is checked against the CLI statement diff.
 - Stress tests and reviews are path-only, fresh-thread, `gpt-6.3-astra` `medium`, max `MAX_REVIEW_ROUNDS = 3`; TIMEOUT/ERROR is never a pass and never triggers another model or effort.
 - Proof content is drafted by `/proof-writer` only at Run order step 8 (legacy section 5B), into the proposal path, marked `Verification: Not checked` until a Codex pass accepts it; `assumptions.lock.md` changes only via the L4 registry step.
-- Theory layer: a proposal names the pattern/hypothesis/stage obligation it repairs, redoes downstream stages per the stage DAG, and treats an unmet hypothesis as a use-step repair, not a false theorem. must-read: references\theory-logic.md BEFORE step 3.
+- Theory layer: a proposal names the pattern/hypothesis/stage obligation it repairs, redoes downstream stages per the stage DAG, and treats an unmet hypothesis as a use-step repair, not a false theorem. must-read: references/theory-logic.md BEFORE step 3.
 - No Lean or other formalization (project decision: mechanisms only).
 - Closing a repaired S0/S1 issue uses `diff-record --from SNAP-ID` (the last source-sensitive step) and `issue-close --issue-id I --review-call RV --diff-id D-NNNN`, never a hand-made diff.
 - Closing order: finish every source edit of the round and `freeze --new-revision` before the first closing review; then run all closing reviews and `issue-close`, with no source change in between (a later edit, even a comment, voids the closing review for `issue-close`; redo it with a direct `review-begin` on the still-`REVIEWED` unit).
@@ -45,32 +45,32 @@ proposal headed `NON-AUTHORITATIVE PROPOSAL`.
 
 Each step: read the named reference BEFORE executing it (`must-read:`).
 
-1. Locate inputs (finalized audit and baseline snapshot ID): `uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" status --workspace "C:\abs\paper-root" --json`; no finalized audit: tell the user to run `/proofcheck` first. must-read: references\pipeline-and-authority.md BEFORE this step (locating inputs, modes).
-2. Reference mode (HARD GATE): `proofaudit index --workspace ABS` again if the source changed since freeze; record `reference_mode`. must-read: references\pipeline-and-authority.md BEFORE this step.
-3. Triage each issue and pick one repair class; SKETCH-ONLY/PARTIAL-SKETCH units get the expand-sketch treatment. must-read: references\triage-and-classes.md BEFORE this step.
-4. Dependency impact analysis per issue. must-read: references\impact-analysis.md BEFORE this step.
-5. Ladder gate and 1-3 candidates per issue (feasibility triage, strategy selection). must-read: references\triage-and-classes.md BEFORE this step (ladder and candidates parts).
-6. Literature search and quality gate for repair support. must-read: references\literature.md BEFORE this step.
-7. Assemble the selected repair per issue as a proposal section. must-read: references\repair-plan-template.md BEFORE this step.
-8. MVP branch (proposal-only): optional draft of the repaired proof via `/proof-writer` with `PACKAGE_PATH` under `audit\inbox\repair-proposals\` (non-authoritative, `Verification: Not checked`), then lint it with `proof_gap_scan.py --proof` on that path. If the repair needs `repair-record` or an authority proof package, stop and report "needs `repair-record`, which is not yet implemented". Never write the writer output into the repair-record directory. must-read: references\writer-handoff.md BEFORE this step.
-9. Codex stress test of every P0/P1 proposal that has a complete proof (fresh thread, paths only). must-read: references\writer-handoff.md BEFORE this step (stress-test part).
-10. Cross-repair consistency (assumption matrix, rate/constant propagation, new reference compatibility). must-read: references\impact-analysis.md BEFORE this step (consistency part).
-11. Write the master proposal `REPAIR_PROPOSAL_<date>.md` (headed `NON-AUTHORITATIVE PROPOSAL`) with BibTeX proposals and patch summary; `--apply` is unavailable. must-read: references\repair-plan-template.md BEFORE this step.
-12. Report with the Output Summary and tell the user the post-repair steps (manual apply, `freeze --new-revision`, `diff`, `invalidate`, `/proofcheck --post-repair`). must-read: references\repair-plan-template.md BEFORE this step (output-summary part) and references\post-repair.md.
+1. Locate inputs (finalized audit and baseline snapshot ID): `uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" status --workspace "/abs/paper-root" --json`; no finalized audit: tell the user to run `/proofcheck` first. must-read: references/pipeline-and-authority.md BEFORE this step (locating inputs, modes).
+2. Reference mode (HARD GATE): `proofaudit index --workspace ABS` again if the source changed since freeze; record `reference_mode`. must-read: references/pipeline-and-authority.md BEFORE this step.
+3. Triage each issue and pick one repair class; SKETCH-ONLY/PARTIAL-SKETCH units get the expand-sketch treatment. must-read: references/triage-and-classes.md BEFORE this step.
+4. Dependency impact analysis per issue. must-read: references/impact-analysis.md BEFORE this step.
+5. Ladder gate and 1-3 candidates per issue (feasibility triage, strategy selection). must-read: references/triage-and-classes.md BEFORE this step (ladder and candidates parts).
+6. Literature search and quality gate for repair support. must-read: references/literature.md BEFORE this step.
+7. Assemble the selected repair per issue as a proposal section. must-read: references/repair-plan-template.md BEFORE this step.
+8. MVP branch (proposal-only): optional draft of the repaired proof via `/proof-writer` with `PACKAGE_PATH` under `audit/inbox/repair-proposals/` (non-authoritative, `Verification: Not checked`), then lint it with `proof_gap_scan.py --proof` on that path. If the repair needs `repair-record` or an authority proof package, stop and report "needs `repair-record`, which is not yet implemented". Never write the writer output into the repair-record directory. must-read: references/writer-handoff.md BEFORE this step.
+9. Codex stress test of every P0/P1 proposal that has a complete proof (fresh thread, paths only). must-read: references/writer-handoff.md BEFORE this step (stress-test part).
+10. Cross-repair consistency (assumption matrix, rate/constant propagation, new reference compatibility). must-read: references/impact-analysis.md BEFORE this step (consistency part).
+11. Write the master proposal `REPAIR_PROPOSAL_<date>.md` (headed `NON-AUTHORITATIVE PROPOSAL`) with BibTeX proposals and patch summary; `--apply` is unavailable. must-read: references/repair-plan-template.md BEFORE this step.
+12. Report with the Output Summary and tell the user the post-repair steps (manual apply, `freeze --new-revision`, `diff`, `invalidate`, `/proofcheck --post-repair`). must-read: references/repair-plan-template.md BEFORE this step (output-summary part) and references/post-repair.md.
 
 ## Read on demand
 
 | Situation | Reference |
 |---|---|
-| Authority, write boundary, implementation status, register; reading the audit; reference mode; quick mode, `--from-review` | `references\pipeline-and-authority.md` |
-| Issue from a theory-pattern stage; naming obligations, downstream stages | references\theory-logic.md |
-| Choosing a repair class, priority rules; sketch-only units; ladder, candidates, strategy | `references\triage-and-classes.md` |
-| Downstream effects of a repair; cross-repair consistency | `references\impact-analysis.md` |
-| Literature for a repair | `references\literature.md` |
-| Per-issue repair file, plan structure, closure matrix, BibTeX, patch summary, `--apply`, final summary | `references\repair-plan-template.md` |
-| `/proof-writer` handoff, quality gate, Codex stress test | `references\writer-handoff.md` |
-| `--from-reaudit`, cycle limits | `references\post-repair.md` |
-| Where did an old section go | `references\MOVED.md` |
+| Authority, write boundary, implementation status, register; reading the audit; reference mode; quick mode, `--from-review` | `references/pipeline-and-authority.md` |
+| Issue from a theory-pattern stage; naming obligations, downstream stages | references/theory-logic.md |
+| Choosing a repair class, priority rules; sketch-only units; ladder, candidates, strategy | `references/triage-and-classes.md` |
+| Downstream effects of a repair; cross-repair consistency | `references/impact-analysis.md` |
+| Literature for a repair | `references/literature.md` |
+| Per-issue repair file, plan structure, closure matrix, BibTeX, patch summary, `--apply`, final summary | `references/repair-plan-template.md` |
+| `/proof-writer` handoff, quality gate, Codex stress test | `references/writer-handoff.md` |
+| `--from-reaudit`, cycle limits | `references/post-repair.md` |
+| Where did an old section go | `references/MOVED.md` |
 
 ## Stop conditions / hand-offs
 

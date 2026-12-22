@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Stable absolute-path entry point for the proofaudit package.
 
-    uv run python "C:\\Users\\yguo12\\.claude\\skills\\stat-shared-references\\scripts\\proofaudit_cli.py" <subcommand> ...
+    uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" <subcommand> ...
 """
 import sys
 from pathlib import Path

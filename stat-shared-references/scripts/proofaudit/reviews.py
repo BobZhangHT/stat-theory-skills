@@ -28,7 +28,7 @@ from .freeze import check_fresh
 from .registry import ENUMS
 from .state import blocking_calls, check_transition
 from .store import now_iso
-from .tex_index import statement_context_sha
+from .tex_index import statement_context_sha, unit_files
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 ALLOWED_TEMPLATE_VARS = {"role", "call_id", "objective", "paths_block", "finding_id"}
@@ -188,7 +188,8 @@ def mandatory_paths(ws, role, unit_id=None, evidence_id=None, conv=None):
     if role in ("statement-gate", "unit-review", "evidence-review", "input-review"):
         st = ws.read_json("statement", unit_id=unit_id)
         out = [ws.p("statement", unit_id=unit_id), ws.abs_of(st["source"]["path"])]
-        if role != "statement-gate":     # the dependency graph: syntactic edges and the recorded semantic edges
+        if role != "statement-gate":     # every file of the proof, and the dependency graph with the recorded edges
+            out += [ws.abs_of(f) for f in unit_files(ws.load("graph"), unit_id) if f != st["source"]["path"]]
             out += [ws.p(n) for n in ("graph", "semantic_edges") if ws.p(n).exists()]
         if role in ("unit-review", "input-review") and ws.p("inputs").exists():
             out.append(ws.p("inputs"))
@@ -700,13 +701,10 @@ def _get_call(tx, call_id):
 
 # ---------------------------------------------------------------- response / receipt validation
 def _extract_json(text):
-    try:
-        return parse_json_strict(text)
-    except ValueError:
-        pass
-    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
-    cand = m.group(1) if m else text[text.find("{"):text.rfind("}") + 1]
-    return parse_json_strict(cand)
+    """The reply is one JSON object, bare or in one code fence. A reply with text around it is malformed: that text may
+    take back what the object says ("ACCEPT", and below it "the theorem is false")."""
+    m = re.fullmatch(r"```(?:json)?[ \t]*\n(.*?)\n?[ \t]*```", text.strip(), re.S)
+    return parse_json_strict(m.group(1) if m else text)
 
 
 def _norm_path(p):
@@ -798,7 +796,8 @@ def validate_response(parsed, call, claim_universe=None):
                     if c.get("status") == "SUPPORTED" and not refs:
                         ck.err("a SUPPORTED claim needs at least one ref")
                     ck.unknown(["claim_id", "status", "refs"])
-                    ids.append(cid)
+                    if isinstance(cid, str):
+                        ids.append(cid)
                 errs.extend(ck.errs)
             if len(set(ids)) != len(ids):
                 errs.append("duplicate claim ids in response")
@@ -1024,7 +1023,7 @@ def review_complete(ws, call_id, response_path, receipt_path, trace_path=None):
             except ValueError:
                 parsed = None
             universe = _claim_universe(ws) if c["role"] == "report-factcheck" else None
-            errs = validate_response(parsed, c, universe) if parsed is not None else ["response is not JSON"]
+            errs = validate_response(parsed, c, universe) if parsed is not None else ["the response is not one JSON object with nothing around it"]
             if errs:
                 code, reason = "MALFORMED_RESPONSE", "malformed_response: " + "; ".join(errs[:6])
             else:
@@ -1066,6 +1065,7 @@ def review_complete(ws, call_id, response_path, receipt_path, trace_path=None):
         c["trace_status"] = trace_status
         c["acceptance_status"] = "accepted" if bound else "provisional"
         c["finding_count"] = len(parsed["findings"])
+        c["finding_axes"] = [f["axis_a"] for f in parsed["findings"]]
         if verified_independence:
             c["prompt_independence"] = "VERIFIED"
         if c["role"] == "evidence-review":
@@ -1117,16 +1117,21 @@ def review_complete(ws, call_id, response_path, receipt_path, trace_path=None):
             "next": _next_hint(c)}
 
 
+def _needs_disposition(c):
+    return c["role"] in ("unit-review", "input-review") or c["role"] == "statement-gate" and c.get("kind") == "reply"
+
+
 def _next_hint(c):
-    """What to do with the findings of a RETURNED call. Only unit-review calls and statement-gate replies are in
+    """What to do with the findings of a RETURNED call. Unit reviews, input reviews and statement-gate replies are in
     the finalize disposition universe (returned_findings); convergence findings are gated by convergence-verdict;
     report-factcheck findings are not gated."""
     if not c["finding_count"]:
         return None
     refs = ["%s#%d" % (c["call_id"], n + 1) for n in range(c["finding_count"])]
-    if c["role"] == "unit-review" or (c["role"] == "statement-gate" and c.get("kind") == "reply"):
+    if _needs_disposition(c):
         return ("dispose of each finding: record --kind issue with finding_refs %s (or a DISMISSED issue "
-                "with a disposition)" % refs)
+                "with a disposition)" % refs + ("; the input needs a new review that validates it, or a corrected "
+                "record" if c["role"] == "input-review" and c["reviewer_verdict"] != "ACCEPT" else ""))
     if c["role"] == "convergence":
         return ("these findings are not part of the finalize disposition gate, but convergence-verdict refuses "
                 "CONVERGED until each is disposed: record --kind issue with finding_refs %s (any unit)" % refs)
@@ -1177,14 +1182,14 @@ def review_fail(ws, call_id, error_code, reason=""):
 
 # ---------------------------------------------------------------- finding dispositions
 def returned_findings(calls_doc, unit_id):
-    """All finding refs (RV-NNNN#n) of RETURNED unit-review calls AND of replies (including replies to a statement
-    gate): a reply that raises a NEW finding enters the disposition universe like any other. A RETURNED call can
-    never be superseded, so no finding disappears behind a later ACCEPT."""
+    """All finding refs (RV-NNNN#n) of RETURNED unit reviews, input reviews AND replies (including replies to a
+    statement gate): a reply that raises a NEW finding enters the disposition universe like any other. A RETURNED call
+    can never be superseded, so no finding disappears behind a later ACCEPT."""
     out = []
     for cid, c in sorted(calls_doc["calls"].items()):
         if c.get("unit_id") != unit_id or c["state"] != "RETURNED":      # superseded or not: RETURNED always counts
             continue
-        if c["role"] == "unit-review" or (c["role"] == "statement-gate" and c.get("kind") == "reply"):
+        if _needs_disposition(c):
             out += ["%s#%d" % (cid, n + 1) for n in range(int(c.get("finding_count", 0)))]
     return out
 
@@ -1196,9 +1201,33 @@ def returned_findings_of_call(c):
     return ["%s#%d" % (c["call_id"], n + 1) for n in range(int(c.get("finding_count", 0)))]
 
 
+# INVALID outweighs the classes that ask for a justification or a rewording, and those outweigh COSMETIC
+AXIS_WEIGHT = {a: 2 if a == "INVALID" else 0 if a == "COSMETIC" else 1 for a in ENUMS["axis_a"]}
+
+
+def finding_weight(calls_doc, ref):
+    """The least weight an issue needs to dispose of this finding: the class its reviewer gave it, lowered by the
+    reviewer's own latest answer (WITHDRAWN: none, NARROWED: one class down). 0 for a call recorded before the classes
+    were kept."""
+    m = schemas.FINDING_REF_RE.match(ref)
+    axes = (calls_doc["calls"].get(m.group(1)) or {}).get("finding_axes") or []
+    weight = AXIS_WEIGHT.get(axes[int(m.group(2)) - 1], 0) if int(m.group(2)) <= len(axes) else 0
+    answers = [c for c in calls_doc["calls"].values() if c.get("kind") == "reply" and c["state"] == "RETURNED"
+               and not c.get("superseded_by") and c.get("trace_status") == "SELF_ATTESTED_TRACE_BOUND"
+               and (c.get("resolution_of_finding") or {}).get("finding_id") == ref]
+    if answers:
+        last = max(answers, key=lambda c: (c["created_event_seq"], c["call_id"]))["resolution_of_finding"]["resolution"]
+        weight = {"WITHDRAWN": 0, "NARROWED": min(weight, 1)}.get(last, weight)
+    return weight
+
+
+def covered_findings(calls_doc, issues):
+    """The findings these issues dispose of: an issue lighter than the finding does not (_check_finding_refs refuses
+    it; a workspace written before that rule may still hold one)."""
+    return {f for i in issues for f in i.get("finding_refs", [])
+            if AXIS_WEIGHT.get(i["axis_a"], 0) >= finding_weight(calls_doc, f)}
+
+
 def undisposed_findings(calls_doc, issues_doc, unit_id):
-    covered = set()
-    for i in issues_doc["issues"]:
-        if i["unit_id"] == unit_id:
-            covered |= set(i.get("finding_refs", []))
+    covered = covered_findings(calls_doc, [i for i in issues_doc["issues"] if i["unit_id"] == unit_id])
     return [f for f in returned_findings(calls_doc, unit_id) if f not in covered]

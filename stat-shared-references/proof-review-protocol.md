@@ -116,8 +116,8 @@ disposition universe like any other. A `RETURNED` call is never superseded (`--s
 Verdict and findings. `ACCEPT` means nothing remains at `INVALID`, `UNJUSTIFIED`, `UNDERSTATED`, `OVERSTATED` or
 `UNCLEAR`; it may carry findings of axis `COSMETIC` only (wording, typesetting, notation taste), and a response that
 lists any other axis under `ACCEPT` is `MALFORMED_RESPONSE`. A cosmetic remark does not block the closing review of a
-repaired issue, but it is still a finding of a unit review and needs its disposition before the unit finalizes. Only
-unit reviews and statement-gate replies are in that disposition universe. The findings of a call tied to no unit
+repaired issue, but it is still a finding of a unit review and needs its disposition before the unit finalizes. Unit
+reviews, input reviews and statement-gate replies are in that disposition universe. The findings of a call tied to no unit
 (`convergence`, `report-factcheck`) are outside the finalize gate; `record --kind issue` accepts them in `finding_refs`
 for an issue of any unit, while a call tied to a unit can be cited only by an issue of that unit. Convergence findings
 still need that disposition: `convergence-verdict` refuses `CONVERGED` until every one is cited.
@@ -185,7 +185,9 @@ Phase 2 (reconciliation): only now are the two outputs compared. For each Codex 
 records one of `ACCEPT`, `PUSH BACK`, `REQUEST CLARIFICATION` with reasons (the same markers in
 `codex-protocol.md` and `stat-codex-dialogue.md`); push back and clarification go through
 `mcp__codex__codex-reply` on that review's thread, carrying only artifact paths and finding IDs plus
-the counter-argument text the executor authored for **that** finding. A finding Claude produced and
+the counter-argument text the executor authored for **that** finding. A finding is recorded at the weight
+the reviewer gave it (`INVALID`, then the other axes, then `COSMETIC`); only the reviewer's own answer
+`WITHDRAWN` or `NARROWED` lowers it, never the executor's reading of it. A finding Claude produced and
 Codex missed is re-examined by Claude and, when it is S0/S1, sent to a fresh independent review of
 that unit; Codex's silence is not confirmation.
 

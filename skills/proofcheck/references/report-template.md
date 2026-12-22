@@ -8,24 +8,30 @@ Run these in order. The fact-check is a review call and goes through the same be
 complete lifecycle as any reviewer call, so stopping after `factcheck-begin` leaves a `PENDING` call and
 `factcheck-record` fails on it. `TIMEOUT` / `ERROR` / `PENDING` calls block `finalize-audit`.
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" finalize-result --workspace "C:\abs\paper-root" --unit-id U-0007
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" report-data --workspace "C:\abs\paper-root"
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" capture --workspace "C:\abs\paper-root" --kind report_narrative --stdin
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" report-record --workspace "C:\abs\paper-root" --input "C:\abs\paper-root\audit\inbox\report_narrative.json"
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" factcheck-begin --workspace "C:\abs\paper-root"
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" finalize-result --workspace "/abs/paper-root" --unit-id U-0007
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" report-data --workspace "/abs/paper-root"
+uv run python -c "import json,pathlib,sys; a,b=map(pathlib.Path,sys.argv[1:]); b.write_text(json.loads(a.read_text('utf-8'))['skeleton'],'utf-8')" "/abs/paper-root/audit/06_reports/REPORT_DATA.json" "/abs/paper-root/audit/inbox/final_report.md"
+```
+
+The last command starts the report with the text that `report-data` generated. Write the narrative at its end, below
+`## Narrative`, and change nothing above it. (`capture` stores JSON only and is not used for the report.) Then:
+
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" report-record --workspace "/abs/paper-root" --input "/abs/paper-root/audit/inbox/final_report.md"
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" factcheck-begin --workspace "/abs/paper-root"
 ```
 
 Then call `mcp__codex__codex` once (`model: gpt-6.3-astra`, `config: {"model_reasoning_effort": "medium"}`, fresh thread) with the
 prompt file that `factcheck-begin` reports, verbatim. The first action on return is `review-bind`, before parsing any content:
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" review-bind --workspace "C:\abs\paper-root" --call-id RV-0020 --thread-id <threadId>
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" review-complete --workspace "C:\abs\paper-root" --call-id RV-0020 --response "C:\abs\paper-root\audit\inbox\RV-0020.response.txt" --receipt "C:\abs\paper-root\audit\inbox\RV-0020.receipt.json" --trace "C:\abs\paper-root\audit\inbox\RV-0020.trace.json"
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" factcheck-record --workspace "C:\abs\paper-root" --call-id RV-0020
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" finalize-audit --workspace "C:\abs\paper-root"
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" export --workspace "C:\abs\paper-root" --format proof-audit-v1 --output "C:\abs\paper-root\PROOF_AUDIT.json"
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" snapshot --workspace "C:\abs\paper-root" --kind audit-baseline
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" review-bind --workspace "/abs/paper-root" --call-id RV-0020 --thread-id "<threadId>"
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" review-complete --workspace "/abs/paper-root" --call-id RV-0020 --response "/abs/paper-root/audit/inbox/RV-0020.response.txt" --receipt "/abs/paper-root/audit/inbox/RV-0020.receipt.json" --trace "/abs/paper-root/audit/inbox/RV-0020.trace.json"
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" factcheck-record --workspace "/abs/paper-root" --call-id RV-0020
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" finalize-audit --workspace "/abs/paper-root"
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" export --workspace "/abs/paper-root" --format proof-audit-v1 --output "/abs/paper-root/PROOF_AUDIT.json"
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" snapshot --workspace "/abs/paper-root" --kind audit-baseline
 ```
 
 Notes: write the receipt (provider, tool_call_id, thread_id, model `gpt-6.3-astra`, reasoning `medium`, prompt and response sha256) and trace files from the MCP return before `review-complete`; a call without `--trace` is only `DECLARED` (provisional) and cannot support a submission PASS. An `UNSUPPORTED` or `CONTRADICTED` claim in `factcheck-record` sends you back to `report-record` (new candidate, new fact-check); never edit the candidate after the fact-check. `finalize-audit --assurance` may not exceed the run's own assurance: raise it first with `set-assurance --to submission` (see contract-and-principles.md).
@@ -40,12 +46,16 @@ The report is produced in a fixed sequence; counts and tables are never typed.
 
 1. `finalize-result` per unit: the verdict (`AUDIT_PASS`, `AUDIT_PASS_CONDITIONAL`, `ISSUE_RECORDED`,
    `UNFINISHED`) is derived by the CLI from issues, inputs, sketches, and review state.
-2. `report-data` produces `REPORT_DATA.json`: every count (checked units X/Y, open issues by S-level,
-   conditional results, sketches, review coverage, `NOT_RUN`/`TIMEOUT` calls), the status table, the
-   issue table, and the unchecked scope. Generated blocks carry a hash comment and may not be edited.
-3. Write **narrative slots only** (executive narrative, main dependency chain, recommended repairs,
-   final judgment). Each sentence cites `unit_id` / `issue_id` / `input_id` / `evidence_id`. Submit with
-   `capture` then `report-record`; this yields `FINAL_REPORT.candidate.md` and `REPORT_CLAIMS.json`.
+2. `report-data` produces `REPORT_DATA.json`: the counts (results by verdict, issues by S-level and state,
+   review calls by state), the result table and the issue table. The counts block names, where there are any,
+   the units printed as a sketch (completed in the audit, or with parts still open), those printed without a
+   proof, those whose proof was not checked, and S0/S1 issues the author waived. Generated blocks carry a hash
+   comment and may not be edited.
+3. Write **the narrative only**, below the generated part (commands above): final judgment, main dependency chain,
+   scope, conditional results, recommended repairs. Each sentence cites `unit_id` / `issue_id` / `input_id` /
+   `evidence_id`; a submission audit admits no fenced block. `report-record` yields `FINAL_REPORT.candidate.md` and
+   `REPORT_CLAIMS.json`, the claims for the fact-check: every sentence, every table row, and every heading other
+   than Overview, Scope, Method, Results, Issues, Limitations, Next steps and Appendix.
 4. Independent read-only fact-check bound to the candidate's sha256 (`factcheck-begin`, a fresh
    `medium` thread over the candidate, `REPORT_DATA.json`, statements, issues, inputs, evidence, no
    coordinator notes; then `factcheck-record`). Any `UNSUPPORTED` or `CONTRADICTED` claim sends you
@@ -56,31 +66,31 @@ The report is produced in a fixed sequence; counts and tables are never typed.
    theorem). Optional LaTeX/PDF rendering is non-authoritative; its failure is a WARN.
 6. `snapshot --kind audit-baseline` freezes the audit for `/proof-repair`.
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" report-data --workspace "C:\abs\paper-root"
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" finalize-audit --workspace "C:\abs\paper-root"
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" export --workspace "C:\abs\paper-root" --format proof-audit-v1 --output "C:\abs\paper-root\PROOF_AUDIT.json"
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" report-data --workspace "/abs/paper-root"
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" finalize-audit --workspace "/abs/paper-root"
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" export --workspace "/abs/paper-root" --format proof-audit-v1 --output "/abs/paper-root/PROOF_AUDIT.json"
 ```
 
-Report structure (generated tables marked G, your narrative slots marked N):
+Report structure (G: generated, N: your narrative):
 
 ```markdown
-# Final Proof-Check Report: [Paper]            (audit id PA-..., engine, assurance, coverage rule)
-## Executive Summary                           G counts: overall verdict, checked X/Y, open issues (S0/S1/S2/S3), conditional, sketches line, review coverage;  N narrative
-## Checked Scope                               G sections/results checked; results NOT checked
-## Main Dependency Chain                       N
-## Results                                     G per-result verdict, shown as "AUDIT_PASS (non-formal)" etc.
-## Open Issues (ranked by computed severity)   G
-## Conditional Results and Inputs              G (load-bearing inputs below INDEPENDENTLY_CHECKED)
-## Recommended Repairs                         N (hints only; /proof-repair decides)
-## Final Judgment                              N  [Correct (audit pass, non-formal) / Correct modulo repairs / Incomplete / Incorrect]
+# Audit report (non-formal)   G
+(counts)                      G  results by verdict, open issues; where there are any: sketches, results without a proof, proofs not checked, S0/S1 issues waived by the author
+(results)                     G  one row per result: state, verdict, open issues
+(issues)                      G  one row per issue: severity, category, state
+## Narrative                  G  (the heading)
+### Overview                  N  final judgment [Correct (audit pass, non-formal) / Correct modulo repairs / Incomplete / Incorrect], then the main dependency chain
+### Scope                     N  what was checked and what was not
+### Results                   N  the conditional results, each with the input, sketch or dependency it rests on
+### Issues                    N  the open issues, the most severe first
+### Next steps                N  recommended repairs (hints only; /proof-repair decides)
 ```
 
-Every generated Markdown artifact begins with the single manifest header of
-`../../stat-shared-references/proof-audit-schema.md` section 13 (eleven fields, UTC timestamps, `commit`
-filled). The per-issue log is a generated view of `issues.json` (stable CLI-allocated IDs `I-NNNN`,
-which the repair Closure Matrix uses); per-unit check views carry `scope: local` and one `theorem_id`.
-`audit/08_post_repair/` artifacts carry `scope: dependency_expanded`.
+The report has no manifest header, because its first lines are generated; `FINAL_MANIFEST.json` holds its hashes. The
+Markdown files that a skill writes itself begin with the header of `../../stat-shared-references/proof-audit-schema.md`
+section 13; those under `audit/08_post_repair/` carry `scope: dependency_expanded`. Issues keep the IDs of
+`issues.json` (`I-NNNN`), which the repair Closure Matrix uses.
 
 ---
 
@@ -100,7 +110,7 @@ A proof check is complete only when (and a passing result is labelled `AUDIT_PAS
 - Constants/rates/probability/quantifiers checked for main chain
 - Circular dependencies ruled out or reported
 - Final report states checked AND unchecked scope honestly, generated counts fact-checked and hash-bound, and `PROOF_AUDIT.json` exported by the CLI
-- Outstanding sketches are reported (J > 0 caps the judgment at Incomplete); every mandatory Codex review is `accepted` or an explicit draft-assurance `NOT_RUN` waiver
+- Sketches with open parts are reported and cap the judgment at Incomplete; every mandatory Codex review is `accepted` or an explicit draft-assurance `NOT_RUN` waiver
 
 A repair cycle is complete only when, after `/proof-repair`:
 - `/proofcheck --post-repair` has been invoked (HARD GATE if any S0 or S1 issue existed in the original audit)

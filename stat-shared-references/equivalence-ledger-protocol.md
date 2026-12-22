@@ -36,7 +36,7 @@ Prose-side analog (already in `stat-style-discipline.md`): "mathematical precisi
 
 | | Precision-increasing formalism (apply) | Decoration formalism / theoretical theater (refuse or flag) |
 |---|---|---|
-| Example | "p large" → "$\log p / n \to 0$ as $n \to \infty$" | measure-theoretic dress on an elementary argument; operator notation for a scalar; empirical-process language for an i.i.d. sum |
+| Example | "p large" → "$\log p / n \to 0$ as $n \to \infty$", when the proof uses this condition or the author confirms it | measure-theoretic dress on an elementary argument; operator notation for a scalar; empirical-process language for an i.i.d. sum |
 | Reading barrier | up a little | up |
 | Verifiable information | up more | flat |
 | Net | positive | negative |

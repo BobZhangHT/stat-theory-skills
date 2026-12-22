@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -303,14 +304,14 @@ class RunnerTest(unittest.TestCase):
             json.loads(js.read_text(encoding="utf-8"))
 
     def test_versions(self):
-        self.assertEqual(pgs.SCRIPT_VERSION, "1.3.1")
-        self.assertEqual(pgs.rules.RULES_VERSION, "1.3.1")
+        self.assertEqual(pgs.SCRIPT_VERSION, "1.4.0")
+        self.assertEqual(pgs.rules.RULES_VERSION, "1.4.0")
 
     def test_digest_covers_script_and_rules_and_ignores_crlf(self):
         d1 = pgs.compute_rules_digest()
         self.assertRegex(d1, r"^[0-9a-f]{16}$")
         h = hashlib.sha256()
-        for p in (SCRIPTS / "proof_gap_scan.py", SCRIPTS / "proof_gap_scan_rules.py"):
+        for p in (SCRIPTS / "proof_gap_scan.py", SCRIPTS / "proof_gap_scan_rules.py", SCRIPTS / "tex_theorems.py"):
             h.update(p.read_bytes().replace(b"\r\n", b"\n"))
             h.update(b"\0")
         self.assertEqual(d1, h.hexdigest()[:16])
@@ -326,6 +327,51 @@ WRITER_PKG = (
     "## Proof\n1. Step.\nTherefore the claim follows.\n\n"
     "## Verification Checks\n- pass\n"
 )
+
+
+class ProofMissingTest(unittest.TestCase):
+    """A package that says it is complete has to hold a proof."""
+
+    def body(self, text):
+        """The findings on the writer's package with this proof section (None: no section at all)."""
+        head, rest = WRITER_PKG.split("## Proof\n", 1)
+        section = "" if text is None else "## Proof\n" + text + "\n"
+        return scan_text(head + section + rest[rest.index("\n## "):])[2]
+
+    def test_no_proof(self):
+        for text in (None, "", "TODO", "[to be written]", "...", "Proof omitted.", "<!-- 1. Expand the square. -->"):
+            with self.subTest(text=text):
+                self.assertIn("proof_missing", self.body(text))
+
+    def test_wrappers_and_other_headings_hold_no_proof(self):
+        for text in ("\\begin{proof}\\end{proof}", "\\begin{proof}[Proof of Lemma 1]\n% TODO\n\\end{proof}",
+                     "\\begin{proof} % TODO\n\\end{proof}", "**TBD**", "---",
+                     "<proof here>", "\\iffalse\nThe old argument.\n\\fi", "See [Appendix B](appendix.md)."):
+            with self.subTest(text=text):
+                self.assertIn("proof_missing", self.body(text))
+        for name in ("Proof Obligations", "Proof Strategy", "Proof Sketch", "Proof Status"):
+            with self.subTest(name=name):
+                self.assertIn("proof_missing", scan_text(re.sub(r"(?m)^## Proof$", "## " + name, WRITER_PKG))[2])
+
+    def test_one_empty_section_among_several(self):
+        text = WRITER_PKG + "\n## Proof of Lemma 2\nTODO\n"
+        self.assertIn("proof_missing", scan_text(text)[2])
+        self.assertNotIn("proof_missing", scan_text(text.replace("TODO", "Take $x=0$."))[2])
+
+    def test_short_proofs_and_formulas_in_brackets_count(self):
+        for text in ("\\[x=x\\]", "[a,b] is compact.", "\\begin{proof}\\end{proof}\nBy symmetry.", "By (3).",
+                     "\\begin{proof}\n% first step\nBy symmetry.\n\\end{proof}", "% first step\nBy symmetry.",
+                     "By [Hoeffding's inequality](https://example.org), with probability 95% it holds."):
+            with self.subTest(text=text):
+                self.assertNotIn("proof_missing", self.body(text))
+        for name in ("Proof (repaired)", "Full proof of Lemma 1", "3. Proof"):
+            with self.subTest(name=name):
+                self.assertNotIn("proof_missing", scan_text(re.sub(r"(?m)^## Proof$", "## " + name, WRITER_PKG))[2])
+
+    def test_a_proof(self):
+        self.assertNotIn("proof_missing", scan_text(WRITER_PKG)[2])
+        self.assertNotIn("proof_missing", self.body("Expand the square; the omitted terms cancel."))
+        self.assertNotIn("proof_missing", self.body("$$(x-1)^2 \\ge 0.$$"))
 
 
 class WriterPackageTest(unittest.TestCase):

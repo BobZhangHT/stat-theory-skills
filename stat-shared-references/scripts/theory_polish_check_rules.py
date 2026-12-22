@@ -10,13 +10,13 @@ dependency changes are REVIEW; style signals are CANDIDATE.
 Bump RULES_VERSION on any change.
 """
 
-RULES_VERSION = "1.4.0"
+RULES_VERSION = "1.5.0"
 
 SUPPLEMENT_MODES = ["linked-appendix", "separate-self-contained"]
 
 # proof_index attribution methods. Any of them gives a before-side proof; a FAIL
 # for a lost proof additionally needs an unambiguous after side.
-RELIABLE_HOWS = {"explicit-title", "nearest-unproved", "sole-unproved"}
+RELIABLE_HOWS = {"explicit-title", "nearest-unproved", "heading-title", "sole-unproved"}
 
 # Units whose labels count as hypotheses when a statement references them.
 HYPOTHESIS_KINDS = {"assumption", "condition", "hypothesis"}
@@ -136,7 +136,7 @@ RESULT_KIND_WORDS = {"theorem": "Theorems?", "lemma": "Lemmas?", "proposition": 
                      "assumption": "Assumptions?", "definition": "Definitions?", "example": "Examples?"}
 # A negated clause ("The Supplement contains no proofs") is not a pointer.
 NEGATION_RE = r"(?i)\b(?:no|not|none|neither|nor|without)\b|n't\b"
-# A proof titled as a sketch or outline does not count as a proof (proof_index_rules.SKETCH_TITLE_RE).
+# A proof titled as a sketch or outline does not count as a proof (tex_theorems.SKETCH_TITLE_RE).
 # An explicit zone locator in a per-result pointer: it must resolve to a section holding the proof.
 ZONE_LOCATOR_RE = {
     "appendix": r"(?i)\b(?:Appendix|Appendices)[\s~]*(?:[A-Z](?:\.?\d+)*|\d+(?:\.\d+)*)\b",

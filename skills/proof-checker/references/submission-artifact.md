@@ -1,6 +1,6 @@
 # Submission artifact: `PROOF_AUDIT.json` as the real exporter writes it
 
-> Rewritten in round 4 to match `stat-shared-references\scripts\proofaudit\reports.py` (`export_proof_audit`, `verify_contract`) and `proof-audit-schema.md` section 4. The superseded pre-2.0 description is archived verbatim in `legacy-submission-schema.md`.
+> Rewritten in round 4 to match `stat-shared-references/scripts/proofaudit/reports.py` (`export_proof_audit`, `verify_contract`) and `proof-audit-schema.md` section 4. The superseded pre-2.0 description is archived verbatim in `legacy-submission-schema.md`.
 
 ## Rules
 
@@ -10,6 +10,7 @@
 - Exit code: 0 for `PASS`, `WARN`, `NOT_APPLICABLE`; 1 for `FAIL`, `ERROR`, `BLOCKED`.
 - `severity` in `details.issues` is the S-level (`S0`..`S3`) computed by the CLI; `legacy_severity` is its compatibility label (`FATAL`/`CRITICAL`/`MAJOR`/`MINOR`). The verdict mapping is mechanical, there is no reviewer-discretion band, and conditional results are `WARN`, never `PASS`.
 - `formal_verification` is always `false`; the label is `non-formal`. `trust_model` states the cooperative, self-attested-trace model (and, for a run initialised with `--accept-no-anchor`, that no external anchor exists).
+- `details.s0_s1_waived_by_author` lists the S0/S1 issues that the author signed away. The verdict passes over them, but they are not resolved: `summary` names them, and so must any text that quotes the verdict.
 - `deep_fix_plans` and `restatement_drift` are not emitted by the exporter. Deep-fix suggestions and restatement checks live in the review/report records only; a consumer must treat their absence as the default.
 
 ## Example (key set = exporter output; values are placeholders)
@@ -18,7 +19,7 @@
 {
   "audit_skill": "proof-checker",
   "verdict": "PASS | WARN | FAIL | NOT_APPLICABLE | BLOCKED | ERROR",
-  "reason_code": "all_audit_pass | conditional_inputs | open_s2_s3 | open_s0_s1 | unfinished_results | review_pending | review_timeout_or_error | no_theorem_like_results | not_finalized | not_frozen",
+  "reason_code": "all_audit_pass | conditional_inputs | open_s2_s3 | open_s0_s1 | issue_recorded | unfinished_results | review_pending | review_timeout_or_error | no_theorem_like_results | not_finalized | not_frozen",
   "summary": "One-line summary with counts; non-formal audit.",
   "audited_input_hashes": {
     "main.tex": "sha256:<hex>",
@@ -46,8 +47,9 @@
     ],
     "issues": [
       {"issue_id": "I-0001", "unit_id": "U-0001", "severity": "S2", "legacy_severity": "MAJOR",
-       "category": "QUANTIFIER_ORDER", "state": "CONFIRMED", "summary": "..."}
+       "category": "QUANTIFIER_ORDER", "state": "CONFIRMED", "disposition": "NONE", "summary": "..."}
     ],
+    "s0_s1_waived_by_author": [],
     "conditional_results": [],
     "warn_reason": null,
     "blocking_items": [],
@@ -76,7 +78,8 @@ Hashes (`sha256:<hex>`) of the frozen source set plus `ISSUES`, `INPUTS` and `RE
 | Not frozen / source unreadable | `BLOCKED` | `not_frozen` / `unfinished_results` |
 | A review call `PENDING` or an auditable result not finalized | `BLOCKED` | `review_pending` / `unfinished_results` |
 | Any review call `TIMEOUT` or `ERROR` | `ERROR` | `review_timeout_or_error` |
-| Any open S0/S1 issue or an `ISSUE_RECORDED` result | `FAIL` | `open_s0_s1` |
+| Any open S0/S1 issue | `FAIL` | `open_s0_s1` |
+| An `ISSUE_RECORDED` result (a gap, a proof cycle or a refuted input that nobody accepted), no open S0/S1 | `FAIL` | `issue_recorded` |
 | Any `AUDIT_PASS_CONDITIONAL` result | `WARN` | `conditional_inputs` |
 | Only S2/S3 issues open | `WARN` | `open_s2_s3` |
 | Every result `AUDIT_PASS`, no open issue | `PASS` | `all_audit_pass` |

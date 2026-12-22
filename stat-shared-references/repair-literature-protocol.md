@@ -95,7 +95,7 @@ available, flag the repair "lower confidence — needs independent verification.
 
 ## E. Verify, with rigor proportional to tier
 
-- **Quote receipt (all tiers, load-bearing sources).** Record the exact statement as a verbatim quote with locator (theorem/page/equation), source file hash, and normalized quote hash (`proofaudit quote-record`); the CLI re-finds the quote in the stored source and rejects it if absent. PDF/OCR text that cannot be re-found exactly is `LOCAL_EXCERPT_ONLY` at best. Sub-agent summaries and recalled statements are leads, not evidence. OCR eats `%` and accents; check those when comparing.
+- **Quote receipt (all tiers, load-bearing sources).** Record the exact statement as a verbatim quote with locator (theorem/page/equation), source file hash, and normalized quote hash. The command that would re-find the quote in the stored source (`quote-record`) does not exist yet, so the input stays `LOCAL_EXCERPT_ONLY` at best. Sub-agent summaries and recalled statements are leads, not evidence. OCR eats `%` and accents; check those when comparing.
 - **T1**: fetch the exact statement; verify our assumptions satisfy their prerequisites;
   verify their conclusion gives exactly what we need; check notation, constants, and
   finite-sample vs asymptotic. Trust HIGH after the prerequisite check.
@@ -143,7 +143,7 @@ receipt.
    no external reference needed."
 2. **Classic textbook result?** Cite the authoritative textbook, **but** the citation must carry a
    located theorem/page; one found only by name from memory is `unverified-locator` and caps the repair
-   at `CONDITIONAL` until a quote receipt exists (Durrett for probability, Billingsley for
+   at `CONDITIONAL` until its exact statement is located (Durrett for probability, Billingsley for
    convergence, Rockafellar for convex analysis, van der Vaart for asymptotics, Tsybakov for
    nonparametric estimation).
 3. **Only a T3 preprint?** Cite it, and record: the reference is a non-peer-reviewed

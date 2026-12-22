@@ -10,9 +10,9 @@ Single source of truth for one-file vs two-file submission handling. Consumed by
 `proof-repair` (before writing any LaTeX patch), `proofcheck` (Pass 0 indexing), and
 `theory-simulation` (when placing figures and tables).
 
-The detection itself is mechanical and already implemented:
-`scripts/proof_index.py` reports `reference_mode` and flags `cross_file_ref_leak`. Run
-the script rather than re-deriving the mode by hand.
+The check is mechanical: `proofaudit index` prints `reference_mode` and warns of a
+`cross_file_ref_leak`, and `scripts/proof_index.py` does the same without a workspace. Run
+one of them rather than re-deriving the mode by hand.
 
 ## The two modes
 
@@ -26,14 +26,18 @@ JBES.
 
 ## The rule that matters
 
-LaTeX `\ref{}` does **not** resolve across separately compiled files (absent the fragile
-`xr` package): the reference compiles with a warning and prints `??`, which is a silent
-defect in the submitted PDF. In Mode B:
+LaTeX `\ref{}` does **not** resolve across separately compiled files by itself: the
+reference compiles with a warning and prints `??`, which is a silent defect in the
+submitted PDF. In Mode B:
 
 - within the same file → `\ref{...}` as normal;
-- across files (main ↔ supplement) → **never** `\ref{}`; it prints `??` (undefined reference warning);
-- cross-file citations use hard-coded numbers: "Lemma S.3", "Theorem 2.1 of the main
-  text", "equation (S.7)".
+- across files (main ↔ supplement) → a hard-coded number: "Lemma S.3", "Theorem 2.1 of the
+  main text", "equation (S.7)";
+- exception: a file that loads the package `xr` or `xr-hyper` and imports the labels of the
+  other one, `\externaldocument[S-]{supplement}`, cites them as `\ref{S-lem:x}`. The
+  tools follow such a reference to its result. Keep this form in a paper that has it, and
+  do not introduce it: the source then compiles only beside a current `.aux` of the other
+  file, also at the journal (`stat-venue-checklists.md` in stat-writing-skills).
 
 Any patch that inserts a cross-file citation must know the supplement's numbering scheme
 so it writes the right hard-coded number. `proof_index.py` flags a broken cross-file
@@ -46,15 +50,15 @@ takes `none` (Mode A), `separate-self-contained` (Mode B, main and supplement co
 `linked-appendix` (the supplement is `\input` into the main file). An explicit `--supplement` always
 wins over heuristic detection.
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" index --workspace "C:\abs\paper-root"
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" index --workspace "/abs/paper-root"
 ```
 
-(`proofaudit init` records `--main`, `--supplement`, and `--supplement-mode`; `index` reports
-`reference_mode` and flags `cross_file_ref_leak`. The legacy wrapper `proof_index.py` accepts the same
+(`proofaudit init` records `--main`, `--supplement` and `--supplement-mode`, and derives `reference_mode`
+from the last. The older `proof_index.py` accepts the same
 `--main/--supplement/--supplement-mode` options and is run, if needed, as
-`uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proof_index.py" ...`, never
-as bare `python` and never by a path relative to a SKILL.md.)
+`uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proof_index.py" ...` (`python3` where
+`uv` is missing or refuses the command), never as bare `python` and never by a path relative to a SKILL.md.)
 
 Manual fallback signals, if the script cannot run: multiple top-level `.tex` files with
 parallel content (one short "main", one long "supp"); an "Online Supplement" or
@@ -72,7 +76,8 @@ Files:
 Numbering scheme (Mode B):
   - Main text: 1, 2, 3, ...
   - Supplement: S.1, S.2, S.3, ...
-Cross-file citation style: hard-coded numbers + "of the supplement" / "of the main text"
+Cross-file citation style: hard-coded numbers + "of the supplement" / "of the main text",
+  or imported labels (`xr`)
 ```
 
 ## Patch numbering discipline (Mode B)

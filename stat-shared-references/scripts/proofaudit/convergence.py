@@ -11,7 +11,7 @@ from pathlib import Path
 from .codec import canonical_sha256, read_source, sha256_bytes
 from .errors import GateError, UsageError
 from .registry import ENUMS
-from .state import TRACE_BOUND, blocking_calls, request_seq
+from .state import TRACE_BOUND, blocking_calls, cycle_issues, request_seq
 
 ENTRY_VERDICTS = ["CLOSED", "NO_DEFECT", "STILL_OPEN", "UNCLEAR"]
 OPEN_STATES = ("CANDIDATE", "SUSPECT", "CONFIRMED", "FIXED_PENDING_REAUDIT")
@@ -439,7 +439,7 @@ def _covering_calls(tx, diff_id, source_set):
 
 def convergence_verdict(ws, diff_id, lock_lint=None, no_lock_manifest=False):
     from .freeze import check_fresh
-    from .reviews import returned_findings_of_call
+    from .reviews import covered_findings, returned_findings_of_call
     ws.require_initialized()
     check_fresh(ws)
     if lock_lint and no_lock_manifest:
@@ -550,9 +550,14 @@ def convergence_verdict(ws, diff_id, lock_lint=None, no_lock_manifest=False):
             blockers.append("unit(s) that a source change of this round invalidated after an audit, or that the round "
                             "created, and that are not re-audited (REVIEWED or FINALIZED after a fresh trace-bound "
                             "unit review, every finding disposed): %s" % pending)
-        refs = set()
-        for i in issues.values():
-            refs |= set(i.get("finding_refs", []))
+        from .reports import prose_block
+        from .tex_index import open_cycles
+        blockers += prose_block(ws)
+        rings = [r for r in open_cycles(tx.doc("graph"), tx.doc("semantic_edges")) if not cycle_issues(r, tx.issues)]
+        if rings:
+            blockers.append("proofs that rest on one another, neither settled as mention_only nor recorded as an "
+                            "issue: %s" % rings)
+        refs = covered_findings(tx.calls, issues.values())
         # findings of every returned review count, provisional (not trace-bound) ones included
         undisposed = sorted(f for c in returned for f in returned_findings_of_call(c) if f not in refs)
         if undisposed:

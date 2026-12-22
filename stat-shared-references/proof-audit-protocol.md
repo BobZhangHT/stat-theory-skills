@@ -14,7 +14,8 @@ generator: proofaudit v2 workflow protocol (orchestration, roles, state, repair 
 
 How the four proof skills cooperate on one workspace. Vocabulary and object shapes:
 `proof-audit-schema.md`. Codex calls: `proof-review-protocol.md`. Command convention: the
-`proofaudit` abbreviation of schema section 0 (always `uv run python` with an absolute script path).
+`proofaudit` abbreviation of schema section 0 (`uv run python`, or `python3` where `uv` is missing or refuses the
+command, with an absolute script path).
 
 ## 1. Roles and write boundary
 
@@ -103,25 +104,26 @@ report production differ.
 - Every external fact a proof consumes becomes an input row with one of the six provenances
   (schema section 6). Top-down checking records a not-yet-checked predecessor's clause as
   `PENDING_PREDECESSOR_CLAUSE`; a consumer with an open pending input cannot be `Verified`.
-- A load-bearing input below `INDEPENDENTLY_CHECKED` caps the unit at `AUDIT_PASS_CONDITIONAL`.
+- A load-bearing input supports an unconditional pass only as `EXACT_STATEMENT_CHECKED` or `INDEPENDENTLY_CHECKED`
+  with the receipt of its input review; otherwise the unit is `AUDIT_PASS_CONDITIONAL` at best.
   Citations: offline by default; `--online` is an explicit opt-in that stores the response body, hash
   and timestamp; a network failure leaves `NOT_CHECKED`, never "false".
 
 ## 4. Sketch handling (no deadlock)
 
-A unit classified `SKETCH-ONLY` or `PARTIAL-SKETCH` is recorded with `Expansion status: REQUIRED`
-and its gap issues, and the audit **continues**. The final report is produced with an honest line:
+A sketch counts only where the paper gives nothing else: beside a full proof of the same result it is ignored, its
+citations too. Where it is all there is, its citations count as those of a proof, and the local check records one of:
 
-```text
-Sketches detected: N
-  Expanded to complete proof: M
-  Determined unprovable as stated (blockage report): K
-  Outstanding sketches: J      <- J > 0 caps the final judgment at "Incomplete"
-```
+- `SKETCH_OPEN`: some part stays open. Status `GAP_FOUND`, one `GAP` step and one issue per part left out. The verdict
+  is `ISSUE_RECORDED`, and the final judgment is at best `Incomplete`.
+- `SKETCH_CLOSED`: the check itself supplies every part left out; `sketch_closure` lists each with the step that proves
+  it. The verdict is `AUDIT_PASS_CONDITIONAL` at best, because the paper still prints no full proof.
+
+The audit **continues** in both cases. The counts block of the report names the units of either kind, those printed
+without a proof and those whose proof was not checked.
 
 Expansion is a repair (`Expand-Sketch-to-Proof`) executed by `proof-repair` -> `proof-writer`, and is
-re-audited by `proofcheck --post-repair`. The audit never stalls waiting for expansion, and the user
-may decline repair: the report then simply stays `Incomplete`.
+re-audited by `proofcheck --post-repair`. The user may decline it: the judgment then stays as it is.
 
 ## 5. State, resume, staleness, parallel shards
 
@@ -136,11 +138,17 @@ may decline repair: the report then simply stays `Incomplete`.
   proof (an equation or step labelled there: edge type `proof_ref`). A unit whose resolved dependencies change
   goes `STALE` although its own text did not change: a cited unit was removed (its former consumers are found
   over the old and the new graph), a dangling reference now resolves, or a label points elsewhere. A label inside
-  a unit's statement (an equation in a theorem) resolves to that unit.
+  a unit's statement (an equation in a theorem) resolves to that unit. A result whose kind changes (a definition
+  turned into a lemma) is audited anew as what it is now.
+- Conditions in running text ("Throughout, the errors are independent") are in no statement hash. `freeze` keeps
+  these sentences with their section and the results around them, and a refreeze lists those that changed or moved to
+  another section or between other results; a person says which results each one affects (`record --kind prose-change`),
+  and the audit is not finalized before that.
+  Other changed sentences about the data or the model are listed as a warning (`prose_text_changed`).
 - Parallel sub-agents (Agent tool) only **extract and propose**: each writes one per-unit shard to
   `audit/inbox/` through `capture`; they never append to shared ledgers, never allocate IDs, never
   adjudicate. The main thread merges shards with `record`.
-- `PROGRESS.md` and `CHECK_PLAN.md` are generated views (`status`); do not hand-maintain them.
+- `status` prints the progress table; no `PROGRESS.md` or `CHECK_PLAN.md` is kept.
 - One run, one dated report: each run writes new dated files (`FINAL_REPORT` for audit id
   `PA-YYYYMMDD-NNN`); the previous run's artifacts are archived read-only. A cumulative
   `PROOF_AUDIT.md` is never given to a reviewer across runs (cross-run freshness; see
@@ -156,7 +164,8 @@ record uses `ACCEPT` / `PUSH BACK` / `REQUEST CLARIFICATION`. A `claude_only` re
 ## 7. Report production and finalization
 
 1. `proofaudit report-data` produces counts and tables (`REPORT_DATA.json`).
-2. The skill writes narrative slots only; each sentence cites IDs; `report-record` stores them.
+2. The skill writes the narrative only, below the generated `skeleton` of `REPORT_DATA.json`, in a Markdown file
+   under `audit/inbox/`; each sentence cites IDs; `report-record` stores the file.
 3. Independent read-only fact-check bound to the candidate sha256 (`factcheck-begin` ->
    `factcheck-record`).
 4. `finalize-audit` checks: no `UNSUPPORTED`/`CONTRADICTED`, generated blocks intact, no PENDING or

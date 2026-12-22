@@ -5,7 +5,7 @@ Extracted from `theory-simulation` Step 4F. The dialogue discipline itself is in
 reconciliation-table shape.
 
 
-**Follow `../stat-shared-references/codex-protocol.md`** — Codex is an adversarial reviewer
+**Follow `../codex-protocol.md`** — Codex is an adversarial reviewer
 to **discuss with iteratively**, not an oracle to defer to. Every Codex finding
 about the simulation plan or figures requires explicit ACCEPT / PUSH BACK /
 REQUEST CLARIFICATION with reasoning. Especially critical here because expensive
@@ -39,11 +39,14 @@ mcp__codex__codex:
        are they easy cases that any method would pass?
     3. Sample-size grid: is the range wide enough to identify the rate? Is it deep
        enough to see finite-sample breakdown? Suggest specific n values to add.
-    4. Replication count: is B large enough for the metrics? (Coverage needs B ≥ 1000
-       for ±0.014 SE at nominal 0.95; tail metrics need more.)
+    4. Replication count: does B meet the precision target the plan declares for each metric? (At
+       coverage 0.95, B = 1000 gives an MCSE of 0.0069 and a 95% half-width of 0.0135; tail
+       metrics need more.)
     5. Baselines: is the comparator the right one? Is there an obvious competitor missing?
-    6. Rate verification: is the slope-regression protocol valid? Is there a known
-       bias-variance issue (e.g., bias term dominating at small n)?
+    6. Rate verification: does the test fit the claim? An upper bound needs the growth of the
+       normalized quantiles (or of the normalized MSE), an exact rate a bound on how far the
+       normalized loss varies, fixed in advance.
+       Is there a known bias-variance issue (e.g., bias term dominating at small n)?
     7. Missing stress tests: list any standard violation that should be tested but isn't.
 
     Output a numbered list of design issues with severity (CRITICAL / MAJOR / MINOR).
@@ -72,7 +75,8 @@ mcp__codex__codex:
 
     Adversarial review tasks:
     1. Do the empirical numbers ACTUALLY support the claimed reconciliation, or is
-       the author overclaiming "✅ confirmed" when slope is borderline?
+       the author overclaiming "✅ confirmed"? Ask for the interval, the tolerance fixed in
+       advance, the type of claim and the normalized loss before accepting a rate.
     2. Are any results SUSPICIOUS — e.g., coverage above 0.99 (overcoverage), or
        MSE non-monotone in n? Could these signal a coding bug?
     3. For each "discrepancy" the author flags as theory-relaxation opportunity:
@@ -97,13 +101,13 @@ Same pattern as the other skills: first-independent-then-reconcile.
 | Issue | Severity | Codex says | Claude action |
 |-------|---------|------------|---------------|
 | Stress test for dependence missing | MAJOR | Add AR(1) DGP | Adding to plan |
-| B=500 too small for coverage | CRITICAL | Use B=2000 for coverage cells | Adjusting plan |
+| B=500 gives MCSE 0.0097 for coverage, target 0.005 | CRITICAL | Use B=1900 for coverage cells | Adjusting plan |
 | No competitor for Thm 3 | MINOR | Add MLE | Noted; addressed |
 
 ### Pass 2 (Post-run) findings
 | Finding | Codex verdict | Claude original | Final |
 |---------|--------------|-----------------|-------|
-| Thm 1 rate slope = -0.51 | CONFIRMED | ✅ Confirmed | Agree |
+| Thm 1, upper bound: 50%, 90% and 99% quantiles of √n‖θ̂−θ*‖ do not grow (largest upper limit of a slope 0.03, tolerance 0.05) | CONFIRMED | ✅ Confirmed | Agree |
 | "Sub-G can be relaxed" | OVERCLAIMED — only tested t_5, didn't test t_3 | Relaxation candidate | Downgrade to "needs more tests" |
 | Coverage at n=2000 is 0.991 | SUSPICIOUS — overcoverage suggests CI too wide | ✅ Confirmed | Investigate; may be variance plug-in conservative |
 ```

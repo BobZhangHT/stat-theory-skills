@@ -306,7 +306,7 @@ For EACH assumption in the theory, systematically assess whether it can be weake
 | A1: i.i.d. | Samples are i.i.d. | β-mixing with polynomial decay | LIKELY | Doukhan (1994), Rio (2017) | HIGH if time-series app |
 | A2: Strong convexity (μ>0) | ∇²f ≽ μI globally | Local strong convexity + growth | POSSIBLE | Mei et al. (2018, AoS) | MEDIUM |
 | A3: Sub-Gaussian | ψ₂-norm bounded | Sub-exponential (ψ₁) | LIKELY | Vershynin (2018, Cambridge) | HIGH |
-| A3: Sub-Gaussian | ψ₂-norm bounded | Bounded 4th moment only | HARD | Catoni (2012, AoS) — different technique | LOW |
+| A3: Sub-Gaussian | ψ₂-norm bounded | Bounded 4th moment only | HARD | Catoni (2012, AIHP) — different technique | LOW |
 | A4: Compact Θ | Θ is compact | Locally compact + growth at ∞ | POSSIBLE | van der Vaart (1998), Ch. 5 | MEDIUM |
 ```
 
@@ -360,8 +360,8 @@ For EACH rate claimed in the paper, assess whether it can be improved.
 ```markdown
 | Result | Claimed rate | Best known rate (literature) | Minimax lower bound | Gap | Sharpening possible? |
 |--------|-------------|---------------------------|-------------------|-----|---------------------|
-| Thm 1: LLN | O(n^{-1/2}) | n^{-1/2} (sharp for CLT) | n^{-1/2} (Cramer-Rao) | None | NO — already optimal |
-| Thm 2: Estimation | O(n^{-2/5}) | n^{-2/(2+d)} (Stone 1982) | n^{-2/(2+d)} (Stone) | Yes if d>1 | POSSIBLE — check technique |
+| Thm 1: Gaussian mean, known variance, root mean squared loss | O(n^{-1/2}) | n^{-1/2} (sample mean) | n^{-1/2} (Le Cam, two means c/√n apart) | None | NO — already optimal |
+| Thm 2: Once-smooth regression function of d variables, squared L_q norm (q<∞), in probability, uniform over the class | O_P(n^{-2/5}) | n^{-2/(2+d)} (Stone 1982) | n^{-2/(2+d)} (Stone), same class and loss, in probability (a bound on the risk needs its own source) | Yes if d<3; none at d=3 | d<3: POSSIBLE — check technique. d>3: the claim beats the lower bound, so find the error or the difference in class, loss or kind of statement (a pointwise rate can be faster) |
 | Thm 3: Uniform bound | O(√(d log n / n)) | √(d/n) (no log) | √(d/n) (Rademacher) | log n factor | LIKELY removable |
 | Cor 1: Prediction | O(n^{-1/3}) | n^{-1/2} (parametric) | Depends on model | Large gap | CHECK model assumptions |
 ```
@@ -375,11 +375,11 @@ For each improvable rate, identify the specific source of suboptimality:
 | Loose rate source | How to identify | Fix | Key references |
 |-------------------|----------------|-----|----------------|
 | **Unnecessary log factor** | Union bound over an ε-net | Chaining / Dudley integral / generic chaining | Talagrand (2014, Springer); van der Vaart & Wellner (1996, Springer) |
-| **Suboptimal covering number** | Metric entropy bound too loose | Tighter entropy / local entropy / local Rademacher | Bartlett, Bousquet & Mendelson (2005, *JMLR*); Koltchinskii (2006, *Annals of Statistics*) |
+| **Suboptimal covering number** | Metric entropy bound too loose | Tighter entropy / local entropy / local Rademacher | Bartlett, Bousquet & Mendelson (2005, *Annals of Statistics*); Koltchinskii (2006, *Annals of Statistics*) |
 | **Union bound over finite set** | Discretization then union | Direct empirical-process supremum bound | van der Vaart & Wellner (1996, Springer); Gine & Nickl (2016, Cambridge) |
 | **Hoeffding when variance known** | Sub-Gaussian bound ignoring small variance | Bernstein / Bennett / Freedman inequality | Boucheron, Lugosi & Massart (2013, Oxford); Freedman (1975, *Annals of Probability*) |
 | **Ambient-dimension factor** | C(d) grows with d hidden in O(·) | Effective-rank / Gaussian-width / localized-geometry | Koltchinskii & Lounici (2017, *Bernoulli*); Vershynin (2018, Cambridge) |
-| **Ignoring local structure** | Global bound where local suffices | Localization / peeling / local Rademacher | Bartlett, Bousquet & Mendelson (2005, *JMLR*); Koltchinskii (2006, *Annals of Statistics*) |
+| **Ignoring local structure** | Global bound where local suffices | Localization / peeling / local Rademacher | Bartlett, Bousquet & Mendelson (2005, *Annals of Statistics*); Koltchinskii (2006, *Annals of Statistics*) |
 | **Suboptimal truncation** | Heavy-tail truncation too conservative | Optimize bias-variance tradeoff | Catoni (2012, *AIHP*); Devroye et al. (2016, *AoS*); Lugosi & Mendelson (2019, *AoS*) |
 | **Only slow rate proved** | Fast rate should be possible | Bernstein / margin / low-noise condition | Tsybakov (2004, *Annals of Statistics*); Koltchinskii (2006, *Annals of Statistics*) |
 | **Crude bias term** | Bias dominates or left unsharpened | Debiasing / higher-order expansion / robust bias correction | Calonico, Cattaneo & Titiunik (2014, *Econometrica*); Fan & Gijbels (1996, Chapman & Hall) |
@@ -394,7 +394,8 @@ For the main theorem, check if a matching lower bound exists:
    - Use venue-tier system from `/proof-repair` (T1 priority)
    - Focus: AoS, JRSS-B, JMLR, Econometrica, COLT, information-theoretic bounds
 
-2. **If lower bound matches** → rate is minimax optimal; note this as a strength
+2. **If lower bound matches** (same experiment, target, loss and risk; upper bound uniform over the
+   class) → rate is minimax optimal; note this as a strength
 3. **If lower bound is better** → gap exists; check if it's:
    - A fundamental gap (technique limitation) → suggest new technique from literature
    - An artifact of loose analysis → suggest tightening specific steps
@@ -409,9 +410,9 @@ Cross-reference with Step 1: if assumptions are relaxed, how do rates change?
 ```markdown
 | Result | Current rate | Under relaxed assumption | Rate change | Worth it? |
 |--------|-------------|------------------------|-------------|-----------|
-| Thm 1 | n^{-1/2} (i.i.d.) | n^{-1/2} (β-mixing, poly decay) | Same | YES — free generalization |
+| Thm 1 | n^{-1/2} (i.i.d.) | n^{-1/2} (β-mixing, decay fast enough for the moments assumed) | Same; long-run variance | YES — same rate |
 | Thm 2 | n^{-2/5} (sub-Gaussian) | n^{-2/5} · (log n) (sub-exp) | Extra log | MAYBE — depends on application |
-| Thm 3 | √(d/n) (strong convex) | (d/n)^{1/3} (local SC) | Worse | NO — rate degradation too large |
+| Thm 3 | n^{-1/2} (smooth criterion) | n^{-1/3} (criterion with jumps under the conditions of Kim & Pollard 1990, AoS, a locally quadratic population criterion among them; jumps alone do not fix the rate) | Worse | NO — rate degradation too large |
 ```
 
 ---
@@ -516,11 +517,11 @@ Check whether the theoretical predictions are actually testable and tested.
 ```markdown
 | Theoretical result | Experimentally verified? | How? | Discrepancy? |
 |-------------------|------------------------|------|-------------|
-| Thm 1: √n-consistency | Yes — Fig 3 shows convergence | MSE vs n plot, slope ≈ -1 | ALIGNED |
+| Thm 1: √n-consistency | Yes — Fig 3 | 50%, 90%, 99% quantiles of √n‖θ̂ − θ*‖ do not grow with n beyond the tolerance | ALIGNED |
 | Thm 2: Uniform over Θ | No — only fixed θ tested | — | NOT TESTED |
 | Thm 3: d can grow with n | Partially — d=50,100,500 but n fixed | Only 3 dimension values | WEAK EVIDENCE |
 | Cor 1: Asymptotic normality | No — no QQ plots or coverage | — | NOT TESTED |
-| Rate: O(n^{-1/2}) | Contradicted — empirical rate ≈ n^{-1/3} | Log-log regression in Fig 4 | CONTRADICTION ⚠ |
+| Rate: O(n^{-1/2}) | In doubt — error·√n grows, slope 0.17 [0.14, 0.20] on log n | Fig 4 | CANDIDATE CONTRADICTION ⚠: `/theory-simulation` Step A2.5 decides |
 ```
 
 ### 4B: Experimental Gap Analysis
@@ -592,7 +593,8 @@ Queries:
 - "[problem name] convergence rate" + venue filter
 - "[problem name] optimal rate minimax"
 - "[model class] estimation [loss function]"
-Focus: results from last 5 years in T1 venues
+Focus: results from last 5 years in T1 venues, and arXiv preprints of the last 24 months
+  (Template 4 and the search log in theory-search-templates.md)
 Extract: their assumptions, their rates, their technique
 ```
 
@@ -625,15 +627,15 @@ Focus: minimax lower bounds, matching upper bounds, rate-optimal procedures
 |-------|-------------|------|-------------|------|-----------|----------|
 | This paper | — | — | A1-A4 | n^{-1/2} | M-estimation + Poisson eq | BASELINE |
 | Chen & Li | AoS (T1) | 2022 | A1-A3 (no A4) | n^{-1/2} | Empirical process | WEAKER ASSUMPTIONS, SAME RATE |
-| Zhang et al. | NeurIPS (T1) | 2023 | A1-A4 + sparsity | s·log(d)/n | LASSO-type | SHARPER UNDER SPARSITY |
+| Zhang et al. | NeurIPS (T1) | 2023 | A1-A4 + sparsity | s·log(d)/n, same loss | LASSO-type | SHARPER WHEN s·log(d) = o(√n) |
 | Wang | JMLR (T1) | 2021 | A1-A2 only | n^{-1/3} | Robust estimation | WEAKER ASSUMPTIONS, WORSE RATE |
 | Kim & Park | Econometrica (T1) | 2023 | A1-A4 | n^{-1/2} | GMM | SAME RESULT, DIFFERENT TECHNIQUE |
-| Lower bound: Tsybakov | AoS (T1) | 2009 | Nonparametric class | n^{-2/(2+d)} | Le Cam / Fano | OUR RATE IS OPTIMAL IN FIXED-d |
+| Lower bound: Tsybakov, Ch. 2 | Springer book (T1) | 2009 | Two distributions in A1-A4, targets c·n^{-1/2} apart, total variation of the n-sample laws bounded away from 1 | n^{-1/2} | Le Cam two-point | OUR RATE IS OPTIMAL ON THIS CLASS |
 
 ## Key Findings
 1. Chen & Li (2022) achieved the same rate without A4 → our A4 may be removable
-2. Under sparsity (Zhang 2023), sharper rate is possible → extension opportunity
-3. Our rate matches the minimax lower bound → rate is tight (strength to highlight)
+2. Under sparsity with s·log(d) = o(√n) (Zhang 2023), sharper rate is possible → extension opportunity
+3. Our uniform rate matches the minimax lower bound for the same target and loss → rate is tight (strength to highlight)
 4. No competitor handles the adaptive design setting → our contribution is unique here
 ```
 
@@ -737,7 +739,7 @@ integral or generic chaining (Talagrand 2014).
 |-----------|-------------|-------------|------------------|
 | Talagrand (2014), Upper and Lower Bounds for Stochastic Processes | Springer (T1) | GOLD | Generic chaining removes log factors |
 | van der Vaart & Wellner (1996), Weak Convergence, Ch. 2.5 | Springer (T1) | GOLD | Dudley entropy integral |
-| Wainwright (2019), High-Dimensional Statistics, Ch. 5 | Cambridge (T1) | GOLD | Localized Rademacher complexity |
+| Wainwright (2019), High-Dimensional Statistics, Ch. 14 | Cambridge (T1) | GOLD | Localized Rademacher complexity |
 
 ### Alignment impact
 - Resolves log n discrepancy between theoretical rate and empirical rate in Fig 4

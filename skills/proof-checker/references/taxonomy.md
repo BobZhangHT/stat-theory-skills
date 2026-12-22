@@ -126,8 +126,8 @@ When the proof invokes any of the following, require explicit verification of AL
 |---------|-------------------|
 | **DCT** (Dominated Convergence) | Pointwise a.e. convergence + integrable dominating function |
 | **MCT** (Monotone Convergence) | Monotone increasing + non-negative |
-| **Fubini/Tonelli** | Product measurability + integrability (Fubini) or non-negative (Tonelli) |
-| **Leibniz integral rule** | Continuity of integrand + dominating function for derivative |
+| **Fubini/Tonelli** | σ-finite measures + product measurability + integrability (Fubini) or non-negativity (Tonelli) |
+| **Leibniz integral rule** | Integrand integrable at each parameter value + differentiable in the parameter on a neighbourhood, for a.e. value of the integration variable + one integrable function dominating that derivative over the whole neighbourhood |
 | **Implicit Function Theorem** | Continuous differentiability + non-singular Jacobian |
 | **Taylor with remainder** | Sufficient differentiability + remainder form (Lagrange/integral) |
 | **Jensen's inequality** | Convexity of function + integrability |

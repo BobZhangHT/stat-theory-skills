@@ -22,8 +22,8 @@ the entire proof body is rigorous derivation or just high-level summary.
 | Class | Definition | Action |
 |-------|-----------|--------|
 | **COMPLETE** | Rigorous step-by-step derivation; all transitions justified; cited results have prerequisites verified; edge cases handled | Proceed with normal step-by-step verification |
-| **PARTIAL-SKETCH** | Some rigorous derivation but with substantial gaps (e.g., "the rest follows by similar arguments"; entire technical lemma deferred to supplement; the main step asserted without the derivation it needs) | Record each gap as an issue (proposed S1; certificate = the failing step: premise, claimed conclusion, missing rule); no "Verified" verdict until expanded |
-| **SKETCH-ONLY** | High-level outline without rigorous derivation. Title says "Proof Sketch" / "Sketch of Proof", or proof body is purely verbal narrative with no equation derivations, or proof says "we (1) bound X, (2) apply Y, (3) conclude" without actual algebra | The unit cannot be marked Verified — it's not a proof, it's a plan. Verification status `Gap found`, `sketch_class = SKETCH-ONLY`, rendered as "SKETCH-ONLY — NO PROOF PROVIDED" |
+| **PARTIAL-SKETCH** | Some rigorous derivation but with substantial gaps (e.g., "the rest follows by similar arguments"; entire technical lemma deferred to supplement; the main step asserted without the derivation it needs) | Try to supply each missing part with the paper's own assumptions. `SKETCH_CLOSED` when every part is supplied; otherwise `SKETCH_OPEN`, each open part an issue (proposed S1; certificate = the failing step: premise, claimed conclusion, missing rule) |
+| **SKETCH-ONLY** | High-level outline without rigorous derivation. Title says "Proof Sketch" / "Sketch of Proof", or proof body is purely verbal narrative with no equation derivations, or proof says "we (1) bound X, (2) apply Y, (3) conclude" without actual algebra | It is a plan, not a proof. The same two records; `SKETCH_CLOSED` then means that the check writes out the whole derivation |
 
 **Sketch indicators** (any combination triggers PARTIAL-SKETCH or SKETCH-ONLY):
 
@@ -43,19 +43,42 @@ Concise is not sketchy. A corollary proved in one sentence that supplies a valid
 proof that applies a located result with its prerequisites checked, is COMPLETE. Check the
 inference before classifying a short proof (`stat-theory-writing.md`, "Concise proofs").
 
-**Crucially**: a proof labeled "Proof Sketch" is NOT a sufficient verification of
-the claim. If the paper relies on this sketch as evidence for the theorem, the
-theorem's actual status is at best `CONDITIONALLY VERIFIED` pending the full
-proof. Reviewers at AoS / JASA / JRSS-B / Biometrika do not accept main-text
-sketches without full proofs in supplement.
+**Crucially**: a sketch does not verify the claim. With a part still open
+(`SKETCH_OPEN`) the status is `GAP_FOUND` and the verdict `ISSUE_RECORDED`. A sketch
+that you completed (`SKETCH_CLOSED`) passes only conditionally, because the paper still
+prints no full proof: list in `sketch_closure` each part that it leaves out and the step
+of your check that proves it. Reviewers at AoS / JASA / JRSS-B / Biometrika do not
+accept main-text sketches without full proofs in supplement.
+
+**No proof at all.** When the index credits no proof, look for it in the paper first and
+give its place (`freeze --proof-at`, setup file). If there is none, the class is
+`NO_PROOF` and one of these holds:
+- the result is quoted from elsewhere: a load-bearing input (`PAPER_CITATION` or
+  `STANDARD_NAMED_FACT`) has as its `statement` the statement of the result, copied from
+  the paper, and names the source. A fact used in one step does not do;
+- it is a conjecture, stated as one: `CONDITIONALLY_VERIFIED` at most;
+- otherwise the status is `GAP_FOUND` with an issue that states the gap.
+
+**Gaps.** Record the issue first, then name it in the `GAP` step (`issue_id`).
+
+**Self-citations.** `self_citations` lists every line where the proof cites the result it
+proves: its label, a label inside its statement, its printed number, "by this theorem".
+Read each line and answer it in `self_references` as `{n, use, reason}`:
+
+| `use` | When | Example |
+|---|---|---|
+| `MENTION` | the line only names the result | "The bound in Theorem 1 follows from (3)" |
+| `HYPOTHESIS` | it recalls a condition of the statement, not its conclusion | "By (2), the condition of Theorem 1" |
+| `EARLIER_PART` | it uses a part already proved above | "by part (a)", after the proof of (a) |
+| `CIRCULAR` | a step rests on the conclusion | status `GAP_FOUND`, a `GAP` step with a `CIRCULAR_DEPENDENCY` issue |
 
 **Record in the unit check file**:
 ```markdown
 ### Sketch-vs-Complete Audit
-- Class: [COMPLETE / PARTIAL-SKETCH / SKETCH-ONLY]
+- Printed as: [COMPLETE / PARTIAL-SKETCH / SKETCH-ONLY]; recorded as: [FULL_PROOF / SKETCH_CLOSED / SKETCH_OPEN / NO_PROOF]
 - Sketch indicators found: [list specific evidence]
-- For PARTIAL-SKETCH: each gap recorded as an S1 issue requiring expansion
-- For SKETCH-ONLY: status is forced to `Gap found` with `sketch_class = SKETCH-ONLY` (displayed "SKETCH-ONLY — NO PROOF PROVIDED")
+- For SKETCH_CLOSED: each part left out and the step that supplies it
+- For SKETCH_OPEN: each open part with its issue ID
 - Supplement location (if proof is supposed to be elsewhere): [pointer + verify it IS complete there]
 - **Expansion status**: [NONE / REQUIRED / IN-PROGRESS / COMPLETED / BLOCKAGE-REPORT-WRITTEN] <- MANDATORY field; the audit itself only ever sets NONE or REQUIRED
 - **Expanded proof file**: [path, set by the repair cycle once expansion is complete]
@@ -69,39 +92,37 @@ get tagged SKETCH-ONLY.
 
 A sketch found during the audit is **recorded here and repaired later**; it never stalls the audit.
 
-1. Set `Expansion status: REQUIRED` on the unit and record each gap as an issue with the certificate
-   fields above. A `SKETCH-ONLY` unit has verification status `Gap found`, cannot be `Verified`, and its
-   result verdict is at best `ISSUE_RECORDED` (never `AUDIT_PASS`).
+1. Set `Expansion status: REQUIRED` on the unit, whether its sketch is open or closed by your check, and
+   record each open part as an issue with the certificate fields above.
 2. Continue with the remaining units and Pass 2-5, including Pass 5 and the final report. Do **not**
    hand off to `/proof-repair` mid-audit, and do not block Pass 5.
-3. The final report carries the sketch line, with honest counts taken from `report-data`:
+3. The counts block of the final report names the units, for example:
 
 ```
-Sketches detected: N
-├── Expanded to complete proof: M
-├── Determined unprovable as stated (blockage report): K
-└── Outstanding sketches: J      <- J > 0 caps the final judgment at "Incomplete"
+- Printed as a sketch, completed in the audit: U-0004
+- Printed as a sketch, parts still open: U-0007      <- caps the final judgment at "Incomplete"
+- Printed without a proof: U-0009
+- Proof not checked: U-0011
 ```
 
 4. Expansion is a repair (`Expand-Sketch-to-Proof`) executed on explicit user request by `/proof-repair`
    (which calls `/proof-writer` inside its step 5B) and re-audited by `/proofcheck --post-repair`,
    which re-runs this classification on the new proof body and sets `COMPLETED` or
-   `BLOCKAGE-REPORT-WRITTEN`. If the user declines repair, the audit simply stays `Incomplete`.
+   `BLOCKAGE-REPORT-WRITTEN`. If the user declines repair, the judgment stays as it is.
 
 ---
 
 <!-- PART: unit-template.md -->
 
 For EACH proof unit, record one `check.json` (logical name `local_check`, one directory per `unit_id`;
-required fields in `../../stat-shared-references/proof-audit-schema.md` section 8). The Markdown file below
-is the **generated view** of that record and the shape to think in; the JSON is authoritative. Do not
-hand-write the Markdown as the record.
+the fields the CLI takes are in `../../stat-shared-references/proof-audit-schema.md` section 8). The Markdown
+below is the worksheet to think in; the JSON is the record, and the Markdown never replaces it.
 
 ```markdown
 ## Proof Unit: [ID / Name]
 - Location:
 - Type: [definition / lemma / proposition / theorem / proof segment]
-- **Sketch class**: [COMPLETE / PARTIAL-SKETCH / SKETCH-ONLY]   ← from Sketch-vs-Complete audit
+- **Sketch class**: [FULL_PROOF / SKETCH_CLOSED / SKETCH_OPEN / NO_PROOF]   ← from Sketch-vs-Complete audit
 - Proof Strategy: [direct / contradiction / induction / construction / reduction / coupling / optimization / epsilon-delta]
 - Provability: [PROVABLE AS STATED / PROVABLE AFTER WEAKENING / NOT CURRENTLY JUSTIFIED]
 - Status:

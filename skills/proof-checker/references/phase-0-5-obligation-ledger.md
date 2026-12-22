@@ -13,10 +13,10 @@
 1. **Resolve the workspace.** With `--workspace ABS`, or when `audit/state/RESULTS.json` exists next to
    the paper, use it (`proofaudit status`, `proofaudit resume`). Otherwise create it:
 
-```powershell
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" init --workspace "C:\abs\paper-root" --main "C:\abs\paper-root\paper.tex"
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" index --workspace "C:\abs\paper-root"
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\proofaudit_cli.py" freeze --workspace "C:\abs\paper-root"
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" init --workspace "/abs/paper-root" --main "/abs/paper-root/paper.tex"
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" index --workspace "/abs/paper-root"
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py" freeze --workspace "/abs/paper-root"
 ```
 
    (add `--supplement ABS --supplement-mode ...` for a two-file paper; paths are absolute).
@@ -34,8 +34,7 @@ uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\pro
 > per section/theorem to extract that unit's symbols, assumptions, micro-claims,
 > and local quantified statements, each returning a structured ledger fragment.
 > **Tier 2**: the same subagents via the Agent tool. **Tier 3**: walk the
-> sections sequentially. This follows
-> [`shared-references/fan-out-pattern.md`](../../shared-references/fan-out-pattern.md).
+> sections sequentially.
 >
 > Two hard rules:
 > 1. **The shards EXTRACT, they do not ADJUDICATE.** Building the ledger
@@ -45,9 +44,8 @@ uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\pro
 >    verdict reserved for the cross-model jury in Phase 1 / Phase 3 (codex or
 >    manual, `medium`). A Claude shard MUST NOT mark a micro-claim "proved" or
 >    "sound"; it only records the obligation and where the paper claims to
->    discharge it. See [`acceptance-gate.md`](../../shared-references/acceptance-gate.md)
->    — the loop may self-verify *that the ledger is complete*, never *that the
->    proofs are correct*.
+>    discharge it. The loop may self-verify *that the ledger is complete*, never
+>    *that the proofs are correct*.
 >    - **This governs the ledger spec wording below.** Where the artifacts say
 >      "WHERE each is verified", "or mark UNVERIFIED", or "where conditions are
 >      proven", a shard records a **location pointer** (`file:line` the paper
@@ -56,8 +54,7 @@ uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\pro
 >      discharge location"*, NOT *"the shard checked the math and it fails"*.
 >      Soundness is the jury's verdict, not the shard's.
 >
-> **Shard output** (extraction schema, per
-> [`fan-out-pattern.md`](../../shared-references/fan-out-pattern.md)): each shard
+> **Shard output** (extraction schema): each shard
 > returns `{shard_id: "<section/theorem id>", entries: [...]}` — the typed
 > ledger items (symbols, assumptions, micro-claims, canonical statements,
 > limit-order facts) for that unit, each carrying its canonical id (e.g.
@@ -91,9 +88,12 @@ Flag any symbol whose meaning changes or whose type is inconsistent across uses.
 #### 4. Canonical Quantified Statements
 For each theorem/lemma, rewrite the statement with **explicit quantifiers, domains, and limit order**:
 ```
-∀K ≥ 3, ∀π ∈ Π_K^{ms,∘} \ E_K, ∃κ_0 > 0 such that ∀κ ∈ (0, κ_0):
-  h_act^{(K,π)} = Θ(κ^{α_K^act})  [uniform in π on compact subsets]
+∀K ≥ 3, ∀ compact C ⊂ Π_K^{ms,∘} \ E_K, ∃κ_0 > 0 and 0 < c ≤ c' (depending on K and C only)
+such that ∀π ∈ C, ∀κ ∈ (0, κ_0):
+  c κ^{α_K^act} ≤ h_act^{(K,π)} ≤ c' κ^{α_K^act}
 ```
+The order of the quantifiers carries the uniformity: κ_0 and the constants are chosen before π. A statement
+that picks κ_0 after π is pointwise in π, whatever a side note says.
 If you cannot restate a theorem this precisely, mark it **UNCLEAR — needs disambiguation**.
 
 #### 5. Micro-Claim Inventory
@@ -133,12 +133,11 @@ when `verdict == NOT_APPLICABLE` (no theorems) or no wiki is found.
 > `/result-to-claim` — those words are NEVER written into this `status` field (the
 > `research_wiki.py` validator rejects them).
 
-Resolve the helper via the **canonical resolver** (integration-contract §2) from PowerShell, never from
-a POSIX snippet. Check `NOT_APPLICABLE` first, then look for `research-wiki\` at the project root and the
-helper at `.aris\tools\research_wiki.py`, `tools\research_wiki.py`, or `$env:ARIS_REPO\tools\research_wiki.py`
-(in that order). If any step fails, print a one-line WARN and skip the claim ledger: the audit is already
-complete and is never affected. Run the helper as `uv run python "<resolved path>" add_claim ...` (the
-system `python`/`python3` is a Store stub).
+Resolve the helper via the **canonical resolver** (integration-contract §2). Check
+`NOT_APPLICABLE` first, then look for `research-wiki/` at the project root and the helper at
+`.aris/tools/research_wiki.py`, `tools/research_wiki.py`, or `tools/research_wiki.py` under the folder
+named by the environment variable `ARIS_REPO` (in that order). If any step fails, print a one-line WARN and skip the claim ledger: the audit is already
+complete and is never affected. Run the helper as `uv run python "<resolved path>" add_claim ...`.
 
 For each top-level theorem/headline in `PROOF_SKELETON.md` (the main theorem + the
 key lemmas the headline depends on — NOT every micro-claim), map the audit outcome
@@ -154,14 +153,8 @@ to an **honest** claim status:
 Never invent a status: a plain proof gap is `unproven` — never `refuted` (which
 asserts falsity) and never `verified`/`drafted`. Then record (idempotent):
 
-```powershell
-uv run python "<resolved research_wiki.py>" add_claim research-wiki/ `
-  --slug "<stable-theorem-id, e.g. thm-main-ub>" --name "<theorem headline>" `
-  --status "<mapped status>" --provenance "<trace_path from PROOF_AUDIT.json>" `
-  --statement "<canonical theorem statement>" `
-  --scope "<what it does NOT say; any flagged imports>" `
-  --evidence "<PROOF_AUDIT.json verdict + counterexample / obligation pointers>" `
-  --update-on-exist
+```bash
+uv run python "<resolved research_wiki.py>" add_claim research-wiki/ --slug "<stable-theorem-id, e.g. thm-main-ub>" --name "<theorem headline>" --status "<mapped status>" --provenance "<trace_path from PROOF_AUDIT.json>" --statement "<canonical theorem statement>" --scope "<what it does NOT say; any flagged imports>" --evidence "<PROOF_AUDIT.json verdict + counterexample / obligation pointers>" --update-on-exist
 # on failure: print "WARN: add_claim failed for <slug> (audit unaffected)" and continue
 ```
 

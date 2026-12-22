@@ -1,6 +1,6 @@
 # MOVED: proof-checker
 
-Pre-slim original: `C:\Users\yguo12\.claude\skills\_plans\backup\proof-checker_SKILL_before_slim.md` (893 lines).
+The original `SKILL.md` (893 lines) is not in this repository; the line numbers below refer to it.
 Moved text is verbatim except relative `../` links re-based to `../../` (references/ is one level deeper).
 
 ## Original heading -> new file
@@ -91,4 +91,4 @@ The pointers above were re-targeted to the merged files. Each merged file starts
 
 Added (new, not moved) text in round 4: the SKILL.md Hard rules / Run order `must-read:` skeleton; the rewritten references\submission-artifact.md.
 
-Lossless check (round 4): every non-blank line of the pre-slim backup is present in SKILL.md or a references file (0 missing; scratchpad lossless.py and slim.py check).
+Lossless check (round 4): every non-blank line of the pre-slim backup is present in SKILL.md or a references file (0 missing).

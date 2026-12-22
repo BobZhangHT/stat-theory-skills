@@ -14,16 +14,17 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import safepaths, schemas
+from . import prose, safepaths, schemas
 from .codec import canonical_sha256, parse_json_strict, read_source, sha256_bytes, sha256_text
 from .errors import GateError, SchemaError, UsageError
 from .freeze import check_fresh
 from .registry import ENUMS
-from .state import check_transition, input_receipt_ok, is_hi, main_ids, request_seq
+from .reviews import AXIS_WEIGHT, finding_weight
+from .state import check_transition, input_receipt_ok, input_rejected_after, is_hi, main_ids, names_cycle, request_seq
 from .store import now_iso
 
 SEMANTIC_EDGE_TYPES = ["semantic_dependency", "assumption_dependency", "definition_dependency",
-                       "restatement_consumer", "hardcoded_reference"]
+                       "restatement_consumer", "hardcoded_reference", "mention_only"]
 ISSUE_STATE_MOVES = {
     # CANDIDATE/SUSPECT -> FIXED_PENDING_REAUDIT: the author repaired the text before the issue was confirmed.
     # Closing still needs issue-close (diff + fresh ACCEPT unit-review); reopening goes back to SUSPECT, or to
@@ -100,7 +101,8 @@ def record(ws, kind, input_path):
     handlers = {"issue": _rec_issue, "issue-state": _rec_issue_state, "input": _rec_input,
                 "input-state": _rec_input_state, "statement-gate": _rec_statement_gate, "edge": _rec_edge,
                 "mechanical-finding": _rec_mechanical, "local-check": _rec_local_check,
-                "input-check": _rec_input_check_kind, "theory-route": _rec_theory_route,
+                "input-check": _rec_input_check_kind, "prose-change": prose.record_change,
+                "theory-route": _rec_theory_route,
                 "theory-probes": _rec_theory_probes}
     if kind not in handlers:
         raise UsageError("unknown record kind %r (choose from %s)" % (kind, sorted(handlers)))
@@ -236,6 +238,12 @@ def _check_finding_refs(tx, sub):
                             "as convergence or report-factcheck)" % (ref, sub["unit_id"]))
         if not 1 <= int(m.group(2)) <= int(c.get("finding_count", 0)):
             raise GateError("finding ref %s: that call returned %s finding(s)" % (ref, c.get("finding_count", 0)))
+        need = finding_weight(tx.calls, ref)
+        if AXIS_WEIGHT.get(sub["axis_a"], 0) < need:
+            raise GateError("finding ref %s: the reviewer called it %s, so an issue that disposes of it cannot be %s. "
+                            "Record it as the reviewer sees it; if you disagree, ask first (review-reply): an answer "
+                            "WITHDRAWN or NARROWED lowers what is needed"
+                            % (ref, c["finding_axes"][int(m.group(2)) - 1], sub["axis_a"]))
     return sorted({schemas.FINDING_REF_RE.match(r).group(1) for r in refs})
 
 
@@ -532,6 +540,9 @@ def _rec_issue_state(ws, tx, sub):
         hist["previous_closed_by"] = issue.pop("closed_by")      # the old closure stays on record, inactive
     if reopen and issue.get("waived_by"):
         hist["previous_waived_by"] = issue.pop("waived_by")
+    issue.pop("waived_cycles", None)
+    if new == "WAIVED":
+        _bind_waived_cycles(tx, issue)
     issue["history"].append(hist)
     if new == "FIXED_PENDING_REAUDIT":
         issue["fix_event_seq"] = tx.results["event_head"] + 1
@@ -705,12 +716,16 @@ def _path_key(p):
 def _closing_files_unread(ws, tx, uid, basis, call):
     """Source files a closing review must have read: the unit's statement file, every file of its proof and, for
     a location closure, the file of the issue's location and of the repair site."""
-    need = {(tx.results["results"].get(uid) or {}).get("source_path")}
-    node = next((n for n in tx.doc("graph").get("nodes", []) if n["unit_id"] == uid), {}) or {}
-    need |= {s.get("path") for s in node.get("proof_spans") or []}
+    from .tex_index import unit_files
+    need = {(tx.results["results"].get(uid) or {}).get("source_path")} | set(unit_files(tx.doc("graph"), uid))
     need |= {(basis.get("location") or {}).get("path"), (basis.get("repair_site") or {}).get("path")}
+    return files_unread(ws, need, call)
+
+
+def files_unread(ws, files, call):
+    """Those of `files` (workspace-relative) that the review was not given."""
     have = {_path_key(p) for p in call.get("input_paths") or {}}
-    return sorted(r for r in need if r and _path_key(ws.abs_of(r)) not in have)
+    return sorted(r for r in files if r and _path_key(ws.abs_of(r)) not in have)
 
 
 def issue_close(ws, issue_id, review_call, diff_id, baseline=None, fix_location=None):
@@ -798,6 +813,14 @@ def issue_close(ws, issue_id, review_call, diff_id, baseline=None, fix_location=
     return {"issue_id": issue_id, "state": "CLOSED", "closed_by": issue["closed_by"], "event_head": ev["seq"]}
 
 
+def _bind_waived_cycles(tx, issue):
+    """A waived CIRCULAR_DEPENDENCY holds for the proof cycle as it stands at the time of the waiver."""
+    from . import tex_index
+    keys = [r.key for r in tex_index.open_cycles(tx.doc("graph"), tx.doc("semantic_edges")) if names_cycle(issue, r)]
+    if keys:
+        issue["waived_cycles"] = keys
+
+
 def issue_waive(ws, issue_id, user_receipt, disposition="ACCEPTED_BY_AUTHOR"):
     """The only path to WAIVED for S0/S1: a user-signed receipt file."""
     ws.require_initialized()
@@ -819,6 +842,7 @@ def issue_waive(ws, issue_id, user_receipt, disposition="ACCEPTED_BY_AUTHOR"):
                                       "event_seq": tx.results["event_head"] + 1, "note": "issue-waive"}, **rec))
         issue["state"], issue["disposition"] = "WAIVED", disposition
         issue["waived_by"] = {"user_receipt_sha256": sha}
+        _bind_waived_cycles(tx, issue)
         tx.touch("issues")
         ev = tx.commit("issue_waive", "issue", issue_id, to_state="WAIVED", detail={"user_receipt_sha256": sha})
     return {"issue_id": issue_id, "state": "WAIVED", "user_receipt_sha256": sha, "event_head": ev["seq"]}
@@ -954,6 +978,10 @@ def _rec_input_check(ws, tx, sub):
             or c.get("input_statement_sha256") != want or ic.get("input_id") != inp["input_id"]
             or ic.get("statement_sha256") != want or ic.get("status") != "VALIDATED"):
         raise GateError("the review call examined another input, unit or statement hash, or did not validate it")
+    later = input_rejected_after(inp, tx.calls, c)
+    if later:
+        raise GateError("%s, a later review, did not validate %s: record the disposition of its findings (record --kind "
+                        "issue with finding_refs), then have the input reviewed again" % (later, inp["input_id"]))
     receipt = {"consumer_unit_id": inp["consumer_unit_id"], "input_id": inp["input_id"], "statement_sha256": want,
                "source_locator": ic["source_locator"], "status": "VALIDATED", "check_level": ic["check_level"],
                "review_call_id": cid}
@@ -995,7 +1023,7 @@ def _rec_local_check(ws, tx, sub):
     rec = localcheck.build_record(ws, tx.results, tx.doc("graph"), tx.inputs, sub["unit_id"], sub,
                                   tx.results["event_head"] + 1)
     tx.write_json("local_check", rec, unit_id=sub["unit_id"])
-    res["local_check_status"] = rec["verification_status"]
+    res.update(localcheck.result_fields(rec))
     ev = tx.commit("record_local_check", "result", sub["unit_id"], detail={
         "verification_status": rec["verification_status"], "statement_sha256": rec["statement_sha256"],
         "proof_sha256": rec["proof_sha256"]})
@@ -1154,25 +1182,45 @@ def _rec_edge(ws, tx, sub):
     k.field("type", (str,), enum=SEMANTIC_EDGE_TYPES)
     k.field("note", (str,), required=False)
     k.unknown(["from", "to", "type", "note"])
+    if sub.get("type") == "mention_only" and not str(sub.get("note") or "").strip():
+        k.err("mention_only needs a note: what the citation is there for (it names the result, or its conditions or "
+              "notation) and why nothing rests on the result")
     schemas.raise_if(k.errs, "edge")
     if sub["from"] == sub["to"]:
         raise GateError("self-loop edge rejected")
     for u in (sub["from"], sub["to"]):
         _unit(tx, u)
-    edges = tx.doc("semantic_edges")["edges"]
-    if not any(e["from"] == sub["from"] and e["to"] == sub["to"] and e["type"] == sub["type"] for e in edges):
-        edges.append({"from": sub["from"], "to": sub["to"], "type": sub["type"], "provenance": "semantic",
-                      "note": sub.get("note", "")})
-        edges.sort(key=lambda e: (e["from"], e["to"], e["type"]))
-    tx.touch("semantic_edges")
     from . import tex_index
-    for uid in (sub["from"],):
-        tx.results["results"][uid]["dependency_ids"] = tex_index.all_dependencies(
-            tx.doc("graph"), tx.doc("semantic_edges"), uid)
+    graph, sem, frm = tx.doc("graph"), tx.doc("semantic_edges"), tx.results["results"][sub["from"]]
+    pair = lambda e: (e["from"], e["to"]) == (sub["from"], sub["to"])
+    rec = {"from": sub["from"], "to": sub["to"], "type": sub["type"], "provenance": "semantic",
+           "note": sub.get("note", "")}
+    if sub["type"] == "mention_only":
+        if not any(pair(e) for e in graph.get("edges", [])):
+            raise GateError("mention_only says what a citation in the text is there for, but %s does not cite %s"
+                            % (sub["from"], sub["to"]))
+        if any(pair(e) and e["type"] != "mention_only" for e in sem["edges"]):
+            raise GateError("%s -> %s is recorded as a dependency already" % (sub["from"], sub["to"]))
+        node = next((n for n in graph["nodes"] if n["unit_id"] == sub["from"]), {})
+        rec.update(tex_index.text_binding(node))
+        sem["edges"] = [e for e in sem["edges"] if not pair(e)]
+    else:                                             # a dependency overrules what was thought to be a mention
+        sem["edges"] = [e for e in sem["edges"] if not (pair(e) and e["type"] == "mention_only")]
+    if not any(pair(e) and e["type"] == sub["type"] for e in sem["edges"]):
+        sem["edges"].append(rec)
+        sem["edges"].sort(key=lambda e: (e["from"], e["to"], e["type"]))
+    tx.touch("semantic_edges")
+    before, frm["dependency_ids"] = frm["dependency_ids"], tex_index.all_dependencies(graph, sem, sub["from"])
+    if frm["workflow_state"] == "FINALIZED" and before != frm["dependency_ids"]:
+        from . import diffing                         # its verdict was derived for another set of dependencies
+        diffing.mark_stale(tx.results, [sub["from"]], "new_edge:%s->%s" % (sub["from"], sub["to"]),
+                           why={sub["from"]: ["dependency_set_changed (%s -> %s recorded as %s)"
+                                              % (sub["from"], sub["to"], sub["type"])]})
     impact = recompute_impacts(tx, "semantic edge %s->%s" % (sub["from"], sub["to"]))
     ev = tx.commit("record_edge", "edge", "%s->%s" % (sub["from"], sub["to"]),
                    detail={"impact_changes": impact} if impact else None)
-    return {"edge": sub, "impact_changes": impact, "event_head": ev["seq"]}
+    return {"edge": sub, "impact_changes": impact, "open_proof_cycles": tex_index.open_cycles(graph, sem),
+            "event_head": ev["seq"]}
 
 
 # ---------------------------------------------------------------- evidence
@@ -1409,7 +1457,7 @@ def evidence_run(ws, issue_id, script, timeout_seconds, numeric_mode="FLOAT", ki
             receipt = {
                 "command": [Path(sys.executable).as_posix(), "-I", "-X", "utf8",
                             ws.p("evidence_script", evidence_id=eid).as_posix()],
-                "invoked_via": "uv run python", "cwd": "<temp dir, removed>", "started_at": started,
+                "cwd": "<temp dir, removed>", "started_at": started,
                 "finished_at": finished, "exit_code": int(code), "timed_out": timed_out,
                 "duration_ms": int((time.monotonic() - t0) * 1000), "stdout_sha256": sha256_bytes(out),
                 "stderr_sha256": sha256_bytes(err), "script_sha256": sha256_bytes(sbytes),

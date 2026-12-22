@@ -16,7 +16,7 @@ Layout
                          `rationale` (why the defect is real and the clean text correct), `difficulty_notes`,
                          `hard_negative_features` (what in the clean text looks wrong but is right).
 - `manifest.json`        SHA-256 of templates and specs, with `"semantic_only": true`.
-                         Regenerate: `uv run python theory_benchmark.py build-manifest --suite <this dir>`.
+                         Regenerate: `uv run python "$HOME/.claude/skills/stat-shared-references/scripts/theory_benchmark.py" build-manifest --suite "<this dir>"`.
 - No `probe_inputs/`, no gold routes: the suite is for the blind semantic A/B only. `score-tools` refuses its key.
 
 Cases
@@ -35,7 +35,7 @@ Cases
 | h10_eprocess_stopping | betting e-process, optional stopping | sign constraint on bet dropped for one-sided null |
 
 Workflow (same as v1, without the probe steps)
-1. `uv run python theory_benchmark.py prepare --suite <this dir> --out <work>/bench --seed N`
+1. `uv run python "$HOME/.claude/skills/stat-shared-references/scripts/theory_benchmark.py" prepare --suite "<this dir>" --out "<work>/bench" --seed 1`
    -> `<work>/bench/cases/U01.tex ... U20.tex`, `index.json`; key at `<work>/bench_key/key.json` (sibling dir; never
    expose it to the agent under test). No `probes/` directory is written.
 2. Blind LLM review, fresh thread per unit; verdicts `{unit, verdict: defect|clean|unsure, class, location}`.

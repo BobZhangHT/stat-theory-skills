@@ -5,7 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, tex_index
+import tex_theorems as tt
+
+from . import __version__, prose, tex_index
+from proof_attribution import Flat
 from .codec import (canonical_sha256, classify_text_change, ext, read_source, semantic_token_sha256, sha256_text,
                     statement_hashes)
 from .errors import GateError, StaleError, UsageError
@@ -15,17 +18,21 @@ from .store import Workspace, now_iso
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 BLOCKING_AMBIGUITY = ("INDEX_AMBIGUOUS:nested_theorem_env", "INDEX_AMBIGUOUS:unmatched_begin",
-                      "INDEX_AMBIGUOUS:unmatched_end")
+                      "INDEX_AMBIGUOUS:unmatched_end", "INDEX_AMBIGUOUS:restatable_unreadable",
+                      "INDEX_AMBIGUOUS:theorem_env_unindexed", "INDEX_AMBIGUOUS:theorem_env_in_macro",
+                      "INDEX_AMBIGUOUS:theorem_count_mismatch", "INDEX_AMBIGUOUS:statement_in_other_file",
+                      "INDEX_AMBIGUOUS:input_not_found", "INDEX_AMBIGUOUS:input_not_followed")
 
 
 # ---------------------------------------------------------------- init
 def init_workspace(ws, main, supplement=None, supplement_mode="none", assurance="draft",
-                   reference_mode="single-file", executor_model="claude-sonnet-5-5", audit_id=None,
-                   anchor_required=False, anchor_waived=False, main_labels=None):
+                   reference_mode=None, executor_model="claude-sonnet-5-5", audit_id=None,
+                   anchor_required=False, anchor_waived=False, main_labels=None, main_aux=None, supplement_aux=None):
     """Create the workspace. assurance, the anchor policy (anchor_required / anchor_waived) and the explicit main
     labels are written in the SAME transaction as the init event: a crash can never leave assurance=submission
     without its anchor policy."""
-    for label, p in (("--main", main), ("--supplement", supplement)):
+    for label, p in (("--main", main), ("--supplement", supplement), ("--main-aux", main_aux),
+                     ("--supplement-aux", supplement_aux)):
         if p is None:
             continue
         if not Path(p).is_absolute():
@@ -36,8 +43,11 @@ def init_workspace(ws, main, supplement=None, supplement_mode="none", assurance=
         raise UsageError("bad --supplement-mode %r" % supplement_mode)
     if supplement and supplement_mode == "none":
         raise UsageError("--supplement given but --supplement-mode is none")
+    if supplement_aux and not supplement:
+        raise UsageError("--supplement-aux given without --supplement")
     if assurance not in ENUMS["assurance"]:
         raise UsageError("bad --assurance %r" % assurance)
+    reference_mode = reference_mode or ("two-file" if supplement_mode == "separate-self-contained" else "single-file")
     ws.root.mkdir(parents=True, exist_ok=True)
     for name in INIT_DIRS:
         ws.p(name).mkdir(parents=True, exist_ok=True)
@@ -53,6 +63,9 @@ def init_workspace(ws, main, supplement=None, supplement_mode="none", assurance=
             "formal_verification": False, "executor_model": executor_model, "executor_family": "anthropic",
             "phase": "INITIALIZED", "created_at": now_iso(), "tool_version": __version__,
         })
+        for role, aux in (("main_aux", main_aux), ("supplement_aux", supplement_aux)):
+            if aux:
+                run[role] = ws.relpath_of(aux)
         if anchor_required:
             run["anchor_required"] = True
         if anchor_waived:
@@ -99,13 +112,16 @@ def scan_sources(ws, run):
         return cache[key][0]
 
     roots, _ = source_paths(ws, run)
-    order, warns = [], []
+    order, warns, links, parts = [], [], {}, []
+    found = [p for root in roots for p in tex_index.discover_inputs(root, read_text, root=ws.root)[0]]
+    switches = tt.switches([read_text(p) for p in dict.fromkeys(found)])        # a switch may stand in any file
     for root in roots:
-        o, w = tex_index.discover_inputs(root, read_text, root=ws.root)
+        o, w = tex_index.discover_inputs(root, read_text, root=ws.root, links=links, switches=switches)
         for p in o:
             if p not in order:
                 order.append(p)
         warns.extend(w)
+        parts.append([ws.relpath_of(p) for p in o])
     files = []
     for p in order:
         text, info = cache[str(p.resolve())]
@@ -115,12 +131,24 @@ def scan_sources(ws, run):
         files[-1]["_text"] = text
         if tex_index.is_style_path(p):
             files[-1]["role"] = "style"      # workspace-local .sty/.cls pulled in by usepackage / documentclass
-    extra = {}
+    # Declarations count in every file, wherever they stand (a class or style file, the preamble, an input file).
+    extra, unknown, proof_envs, hidden = {}, {}, {}, {}
+    for _ in range(2):                                  # twice: a wrapper may rest on a later file's declaration
+        for f in files:
+            extra, w = tex_index.discover_theorem_envs(f["_text"], extra, switches)
+            unknown.update({x["env"].rstrip("*"): x["title"] for x in w})
     for f in files:
-        e, _ = tex_index.discover_theorem_envs(f["_text"])
-        extra.update(e)
+        proof_envs.update(tex_index.discover_proof_envs(f["_text"], switches))
+        hidden.update(tex_index.theorem_macros(tt.active_source(f["_text"], switches), extra)[0])
+    active = {f["path"]: tt.active_source(f["_text"], switches) for f in files}
+    commands = tt.key_commands(active.values())
+    active = {p: tt.plain_keys(t, commands) for p, t in active.items()}
+    fixed = tt.fixed_refs(active.values())
+    imported = tt.imported_labels([(root.stem, "\n".join(active[p] for p in paths)) for root, paths in zip(roots, parts)])
+    names = {p: n for paths, n in reversed(list(zip(parts, imported))) for p in paths}
     raw_units, raw_proofs, labels, refs, ambiguities, warnings = [], [], [], [], [], list(warns)
     warnings.extend(dict(w) for w in tex_index.ALIAS_WARNINGS)
+    texts, printed_by = {}, {}
     for f in files:
         if f.get("role") == "style":
             # preamble code: its macros and newtheorem declarations count (fingerprints, theorem envs) but it holds
@@ -128,17 +156,204 @@ def scan_sources(ws, run):
             if f["replacement_chars"]:
                 warnings.append({"code": "replacement_chars", "path": f["path"], "count": f["replacement_chars"]})
             continue
-        res = tex_index.extract_file(f["path"], f["_text"], extra)
+        res = tex_index.extract_file(f["path"], f["_text"], extra, proof_envs, hidden, unknown, switches,
+                                     lambda t: tt.rename_refs(tt.plain_keys(t, commands), names[f["path"]]), fixed)
         raw_units.extend(res["units"])
         raw_proofs.extend(res["proofs"])
         labels.extend(res["labels"])
         refs.extend(res["refs"])
         ambiguities.extend(res["ambiguities"])
         warnings.extend(res["warnings"])
+        texts[f["path"]] = res["text"]
+        for name, i in res["restated_by"].items():
+            res["units"][i].setdefault("printed_by", []).append(name)
         if f["replacement_chars"]:
             warnings.append({"code": "replacement_chars", "path": f["path"], "count": f["replacement_chars"]})
+    warnings.extend(_unread_commands(active, commands))
+    for path in texts:
+        warnings.extend({"code": "conditional_unsettled", "path": path, "line": tex_index.line_of(active[path], at),
+                         "name": name, "detail": "the index cannot settle this conditional: what counts is its last "
+                         "plain setting in the preamble, or false if there is none, and the text, a group, a definition "
+                         "or another file sets it to something else. Both of its branches are read as printed: see that "
+                         "no result or proof stands in the one that is not"}
+                        for at, name in tt.open_conditionals(active[path], switches))
+    if run.get("supplement_mode") == "separate-self-contained":
+        warnings.extend(_cross_file_refs(parts, active, imported))
+    for w in warns:                                     # what stands in that file would be left out of the audit
+        if w["code"] in ("input_not_found", "input_not_followed") and not tex_index.is_style_path(Path(w["including_file"])):
+            ambiguities.append({"code": "INDEX_AMBIGUOUS:" + w["code"], "path": ws.relpath_of(w["including_file"]),
+                                "line": w["line"], "name": w["name"]})
+    rel_links = {ws.relpath_of(p): [(a, b, ws.relpath_of(q)) for a, b, q in v] for p, v in links.items()}
+    docs = [Flat(role, ws.relpath_of(root), texts, rel_links) for role, root in zip(("main", "supplement"), roots)]
+    raw = {f["path"]: f["_text"] for f in files}
+    given, places, records = find_proof_places(run.get("proof_places") or {}, raw)
+    nonum = tex_index.discover_unnumbered(raw.values(), switches)
+    layout = {"docs": docs, "texts": texts, "raw": raw, "given": given, "unnumbered": nonum, "fixed": fixed,
+              "numbering": printed_numbers(ws, run, roots, docs, raw_units, labels, order, nonum)}
     return {"files": files, "units": raw_units, "proofs": raw_proofs, "labels": labels, "refs": refs,
-            "ambiguities": ambiguities, "warnings": warnings}
+            "ambiguities": ambiguities, "warnings": warnings, "layout": layout, "proof_places": places,
+            "proof_records": records}
+
+
+def _unread_commands(active, commands):
+    r"""A warning about commands of the paper that set or cite labels in a way that tt.plain_keys cannot write out, such
+    as \ref{thm:#1}."""
+    used = [name for name, to in sorted(commands.items()) if to is None and any(
+        re.search(re.escape(name) + r"(?![A-Za-z@])\s*[\[{]", text) for text in active.values())]
+    return [{"code": "reference_command_unread", "names": used, "detail": "the index does not read the labels that these "
+             "commands set or cite: write \\label and \\ref with the whole label in the source, or record each dependency "
+             "with record --kind edge"}] if used else []
+
+
+def _cross_file_refs(parts, active, imported):
+    r"""A warning about references whose label stands only in the other document and is not imported from it (xr package):
+    the paper and its supplement are compiled one by one, so they print ??."""
+    own = [{m.group(1).strip() for p in paths for m in tt.LABEL_RE.finditer(active[p])} for paths in parts]
+    rows = [{"path": p, "line": active[p].count("\n", 0, a) + 1, "label": lab} for k, paths in enumerate(parts)
+            for p in paths for a, _b, lab in tt.iter_refs(active[p])
+            if lab not in own[k] and lab not in imported[k] and any(lab in o for o in own)]
+    return [{"code": "cross_file_ref_leak", "count": len(rows), "examples": rows[:10], "detail": "the label stands in the "
+             "other document, so the reference prints ?? there: write the number by hand, or import the labels with the "
+             "xr package"}] if rows else []
+
+
+# ---------------------------------------------------------------- the place of a proof, given by a person
+PLACE_RE = re.compile(r"^(?P<key>[^=]+)=(?:(?P<word>none|auto)|(?P<path>.+):(?P<lo>\d+)-(?P<hi>\d+))$")
+
+
+def _place_record(path, lines, lo, hi):
+    """Lines lo..hi (1-based) as a record that finds them again after the lines have moved."""
+    while lo < hi and not lines[lo - 1].strip():
+        lo += 1
+    while hi > lo and not lines[hi - 1].strip():
+        hi -= 1
+    if not lines[lo - 1].strip():
+        raise UsageError("--proof-at: %s:%d-%d holds no text" % (path, lo, hi))
+    return {"path": path, "line_start": lo, "line_end": hi, "first_line": lines[lo - 1].strip(),
+            "last_line": lines[hi - 1].strip(), "sha256": sha256_text("\n".join(lines[lo - 1:hi]))}
+
+
+def parse_proof_places(ws, specs):
+    """freeze --proof-at KEY=PATH:FIRST-LAST (repeat it for a proof in several parts), KEY=none (the result has no
+    proof in the source, whatever the index credits to it), KEY=auto (back to the index). KEY is a label or a unit
+    id. Returns {key: [record] or None}."""
+    out = {}
+    for spec in specs:
+        m = PLACE_RE.match(str(spec).strip())
+        if not m:
+            raise UsageError("--proof-at must be KEY=PATH:FIRST-LAST, KEY=none or KEY=auto (got %r)" % spec)
+        key = m.group("key").strip()
+        if key in out and (m.group("word") or not out[key]):
+            raise UsageError("--proof-at: contradictory places for %s" % key)
+        if m.group("word"):
+            out[key] = [] if m.group("word") == "none" else None
+            continue
+        p = Path(m.group("path").strip())
+        p = p if p.is_absolute() else ws.root / p
+        if not ext(p).is_file():
+            raise UsageError("--proof-at: no such file: %s" % p)
+        lines, lo, hi = read_source(ext(p))[0].split("\n"), int(m.group("lo")), int(m.group("hi"))
+        if not 1 <= lo <= hi <= len(lines):
+            raise UsageError("--proof-at: %s has no lines %d-%d (it has %d)" % (p, lo, hi, len(lines)))
+        out.setdefault(key, []).append(_place_record(ws.relpath_of(p), lines, lo, hi))
+    return out
+
+
+def _find_place(lines, r):
+    """(first, last, unchanged) of a recorded place in the current lines (1-based), None when it is gone. The text
+    decides; an edited proof is found by its first line, when that stands once, and the first matching last line that
+    leaves no environment open."""
+    n = r["line_end"] - r["line_start"]
+    starts = [i for i, line in enumerate(lines) if line.strip() == r["first_line"]]
+    for i in sorted(starts, key=lambda i: abs(i + 1 - r["line_start"])):
+        if sha256_text("\n".join(lines[i:i + n + 1])) == r["sha256"]:
+            return i + 1, i + n + 1, True
+    if len(starts) == 1:
+        depth = 0
+        for j in range(starts[0], len(lines)):
+            masked = tex_index.mask_comments(lines[j])
+            depth += len(re.findall(r"\\begin\s*\{", masked)) - len(re.findall(r"\\end\s*\{", masked))
+            if depth <= 0 and lines[j].strip() == r["last_line"]:
+                return starts[0] + 1, j + 1, False
+    return None
+
+
+def find_proof_places(recorded, raw):
+    """({key: [(path, start, end)]}, report, the records as they read now). A result whose place is gone falls back
+    to what the index finds; the record stays, and is reported, until the place is given again."""
+    given, report, records = {}, [], {}
+    for key, rows in sorted(recorded.items()):
+        found, records[key] = [], []
+        for r in rows:
+            lines = (raw.get(r["path"]) or "").split("\n")
+            hit = _find_place(lines, r) if r["path"] in raw else None
+            records[key].append(_place_record(r["path"], lines, *hit[:2]) if hit else r)
+            report.append({"key": key, "path": r["path"], "line_start": hit[0] if hit else None,
+                           "line_end": hit[1] if hit else None,
+                           "found": "gone" if hit is None else "unchanged" if hit[2] else "edited"})
+            if hit:
+                a = sum(len(x) + 1 for x in lines[:hit[0] - 1])
+                found.append((r["path"], a, a + sum(len(x) + 1 for x in lines[hit[0] - 1:hit[1]]) - 1))
+        if found or not rows:
+            given[key] = found
+        if not rows:
+            report.append({"key": key, "path": None, "line_start": None, "line_end": None, "found": "no proof"})
+    return given, report, records
+
+
+def _check_proof_places(new, scan):
+    """Refuse a place that names no result, lies outside the paper, covers the statement itself or holds no argument."""
+    docs = scan["layout"]["docs"]
+    paths = {p for d in docs for p in d.paths}
+    for key, rows in new.items():
+        if rows is None:
+            continue
+        own = [u for u in scan["units"] if key in (u["unit_id"], u["label"])]
+        if len(own) != 1 or own[0]["kind"] not in tex_index.AUDITABLE_KINDS:
+            raise GateError("--proof-at: %s names no result of the paper (use its label or its unit id)" % key)
+        for r in rows:
+            if r["path"] not in paths:
+                raise GateError("--proof-at: %s is not a source file of the paper" % r["path"])
+            if own[0]["source_path"] == r["path"] and own[0]["line_start"] <= r["line_end"] \
+                    and r["line_start"] <= own[0]["line_end"]:
+                raise GateError("--proof-at: %s:%d-%d covers the statement of %s itself"
+                                % (r["path"], r["line_start"], r["line_end"], key))
+        spans = scan["layout"]["given"].get(key, [])
+        read = [d.text[d.at(p, a):d.at(p, b)] for p, a, b in spans for d in docs if d.at(p, a) is not None][:len(spans)]
+        if rows and all(tt.no_argument(x) for x in read):
+            raise GateError("--proof-at: the lines given for %s hold no argument; when the paper has no proof of it, "
+                            "record that (%s=none)" % (key, key))
+
+
+def _check_against_titles(new, units, graph):
+    """Refuse a new place whose text is the statement of a result, or that a title or heading gives to another one."""
+    names = {u["unit_id"]: u["label"] or u["unit_id"] for u in units}
+    for a in graph["ambiguous_proofs"]:
+        uid = a["candidates"][0] if a["code"].endswith("proof_place_conflict") else None
+        if uid and any(rows and key in (uid, names[uid]) for key, rows in new.items()):
+            if len(a["candidates"]) == 1:
+                raise GateError("--proof-at: besides statements the lines given for %s hold no argument; when the paper "
+                                "has no proof of it, record that (%s=none)" % (names[uid], names[uid]))
+            raise GateError(
+                "--proof-at: the lines given for %s belong to the proof that '%s' (%s:%d) gives to %s. If that text proves "
+                "both, name both in the title or give the place of both; otherwise give the lines that prove %s, or %s=none"
+                % (names[uid], a["title"], a["path"], a["line"], ", ".join(names[u] for u in a["candidates"][1:]),
+                   names[uid], names[uid]))
+
+
+def printed_numbers(ws, run, roots, docs, units, labels, order, unnumbered=()):
+    """role -> what a printed number ("Theorem 1 of the main paper") rests on: the document's results in reading
+    order and its compiled .aux (named at init, else <file>.aux beside the source)."""
+    out = {"main": None, "supplement": None}
+    for role, root, doc in zip(("main", "supplement"), roots, docs):
+        here = sorted(((doc.at(u["source_path"], u["char_start"]), u["kind"], u["label"],
+                        u["env"].endswith("*") or u["env"] in unnumbered)
+                       for u in units if u["source_path"] in doc.paths), key=lambda x: x[0])
+        aux = run.get(role + "_aux")
+        out[role] = tt.printed_numbering([x[1:] for x in here], [l["label"] for l in labels if l["path"] in doc.paths],
+                                         ws.abs_of(aux) if aux else Path(root).with_suffix(".aux"),
+                                         [p for p in order if ws.relpath_of(p) in doc.paths])
+    return out
 
 
 def source_set_sha(files):
@@ -250,6 +465,9 @@ def _crosscheck_proof_index(ws, run, labels):
                    "--freeze-statements", str(outp), "--supplement-mode", run.get("supplement_mode", "none")]
             if run.get("supplement"):
                 cmd += ["--supplement", str(ws.abs_of(run["supplement"]))]
+            for role in ("main_aux", "supplement_aux"):
+                if run.get(role):
+                    cmd += ["--" + role.replace("_", "-"), str(ws.abs_of(run[role]))]
             proc = subprocess.run(cmd, capture_output=True, timeout=60)
             if not outp.exists():
                 return {"code": "proof_index_crosscheck_failed",
@@ -285,10 +503,12 @@ def statement_object(unit_id, revision, raw, file_sha, change_class="INITIAL"):
 
 
 # ---------------------------------------------------------------- freeze
-def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=False, no_strict_crosscheck=False):
+def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=False, no_strict_crosscheck=False,
+           proof_at=()):
     """strict_crosscheck: block when proof_index.py and the built-in indexer disagree. It is ON by default for a
     submission-assurance workspace (R2 #14); `no_strict_crosscheck=True` (CLI --no-strict-crosscheck) turns that
-    default off for a draft-style run. An explicit strict_crosscheck=True always wins."""
+    default off for a draft-style run. An explicit strict_crosscheck=True always wins.
+    proof_at: places of proofs given by a person (parse_proof_places); they stay in force for later freezes."""
     from . import diffing  # local import (diffing imports freeze)
     ws.require_initialized()
     rebind_items = []
@@ -301,6 +521,10 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
             raise UsageError("already frozen as %s; use --new-revision to refreeze" % old_manifest["freeze_id"])
         if new_revision and not old_manifest:
             raise UsageError("nothing frozen yet; run freeze without --new-revision first")
+        new_places = parse_proof_places(ws, proof_at or ())
+        if new_places:
+            run["proof_places"] = {k: v for k, v in dict(run.get("proof_places") or {}, **new_places).items()
+                                   if v is not None}
         scan = scan_sources(ws, run)
         blocking = [a for a in scan["ambiguities"] if a["code"] in BLOCKING_AMBIGUITY]
         dup_units = {}
@@ -324,15 +548,23 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
                 raw["_new"] = True
             raw["unit_id"] = uid
             units_for_graph.append(raw)
+        _check_proof_places(new_places, scan)
+        if scan["proof_records"] or run.get("proof_places"):
+            run["proof_places"] = scan["proof_records"]
         graph = tex_index.build_graph(units_for_graph, scan["proofs"], scan["labels"], scan["refs"], sha256_text,
-                                      sem_fn=semantic_token_sha256)
+                                      sem_fn=semantic_token_sha256, layout=scan["layout"])
+        _check_against_titles(new_places, units_for_graph, graph)
+        scan["warnings"].extend(_unread_numbers(graph))
         sem = tx.doc("semantic_edges")
         old_graph = ws.read_json("graph")
         old_proof = {n["unit_id"]: n.get("proof_sha256") for n in (old_graph or {}).get("nodes", [])}
         old_proof_sem = {n["unit_id"]: n.get("proof_semantic_sha256") for n in (old_graph or {}).get("nodes", [])}
         freeze_id = tx.alloc("FRZ")
         revision = (old_manifest["revision"] + 1) if old_manifest else 1
-        changed_stmt_units, reformatted, locator_refresh = [], [], []
+        changed_stmt_units, reformatted, locator_refresh, kind_changed = [], [], [], []
+        # nothing rests on the running text before a first result has passed its statement gate
+        work_done = any(r["auditable"] and r["workflow_state"] not in ("DISCOVERED", "STATEMENT_FROZEN", "SUPERSEDED")
+                        for r in results["results"].values())
         for raw in units_for_graph:
             uid = raw["unit_id"]
             sha = sha256_text(raw["verbatim_latex"])
@@ -342,7 +574,10 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
                 stmt_new[uid] = st
             else:
                 old = old_table[uid]
-                if old["verbatim_sha256"] == sha:
+                if old["kind"] != raw["kind"]:       # a definition that has become a lemma needs a proof now
+                    kind_changed.append({"unit_id": uid, "label": raw["label"], "from": old["kind"],
+                                         "to": raw["kind"]})
+                if old["verbatim_sha256"] == sha and old["kind"] == raw["kind"]:
                     unchanged.append(uid)
                     rev = old["revision"]
                     st = None
@@ -351,7 +586,7 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
                     rev = old["revision"] + 1
                     oldst = old["statement"] or {}
                     cls = (classify_text_change(oldst["verbatim_latex"], raw["verbatim_latex"])
-                           if oldst.get("verbatim_latex") else "SEMANTIC")
+                           if oldst.get("verbatim_latex") and old["kind"] == raw["kind"] else "SEMANTIC")
                     if cls == "FORMATTING_ONLY":
                         # comment / whitespace edit: new immutable revision file, but verdicts, canonical form and
                         # gate carry over (the reviewed meaning is unchanged) and nothing goes stale
@@ -384,6 +619,7 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
                 res = results["results"][uid]
                 res["source_path"], res["ordinal_in_kind"] = raw["source_path"], raw["ordinal_in_kind"]
                 res["label"] = raw["label"] or ""
+                res["kind"], res["auditable"] = raw["kind"], auditable
                 if st is not None and st["change_class"] == "FORMATTING_ONLY":
                     res["history"].append({"revision": res.get("revision"), "verdict": res.get("verdict"),
                                            "state": res["workflow_state"], "event": "formatting_only_revision"})
@@ -433,14 +669,11 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
             proof_changed = []
             for n in graph["nodes"]:
                 u = n["unit_id"]
-                if u not in old_proof or u in created:
+                if u not in old_proof or u in created or old_proof[u] == n.get("proof_sha256"):
                     continue
-                if old_proof_sem.get(u) is not None and n.get("proof_semantic_sha256") is not None:
-                    if old_proof_sem[u] != n["proof_semantic_sha256"]:
-                        proof_changed.append(u)
-                    elif old_proof[u] != n.get("proof_sha256"):
-                        proof_reformatted.append(u)
-                elif old_proof[u] != n.get("proof_sha256"):      # legacy node without semantic hash: conservative
+                if old_proof_sem.get(u) is not None and old_proof_sem[u] == n.get("proof_semantic_sha256"):
+                    proof_reformatted.append(u)
+                else:                                            # also a legacy node without semantic hash
                     proof_changed.append(u)
             old_src = {f["path"]: f["normalized_sha256"] for f in old_manifest["source_files"]}
             new_src = {f["path"]: f["normalized_sha256"] for f in scan["files"]}
@@ -492,8 +725,11 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
             if impact["stale_all"]:
                 for u in targets:
                     why.setdefault(u, []).append("stale_all: " + "; ".join(impact["reasons"]))
+            # a place given for a proof before any work on the result invalidates nothing
+            untouched = {r["unit_id"] for r in units_for_graph if {r["unit_id"], r["label"]} & set(new_places)
+                         and results["results"][r["unit_id"]]["workflow_state"] == "STATEMENT_FROZEN"}
             stale_units = diffing.mark_stale(results, sorted(targets), "refreeze:%s" % freeze_id,
-                                             skip=set(changed_stmt_units), why=why)
+                                             skip=set(changed_stmt_units) | untouched, why=why)
             # a formatting-only unit whose proof meaning is unchanged keeps verdict/gate: its local check is
             # rebound mechanically after the commit (it needs the new statement file); a raw-only proof reformat
             # needs the same refresh of the proof hash. Everything else is STALE above.
@@ -520,6 +756,18 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
             "source_set_sha256": source_set_sha(scan["files"]),
             "fingerprints": fp,
         }
+        old_prose = ws.read_json("prose_conditions") if old_manifest else None
+        now = prose.read(scan["files"], units_for_graph, graph["nodes"], scan["layout"]["texts"], scan["layout"]["docs"])
+        prose_doc = prose.refresh(tx, old_prose, now, freeze_id, work_done, results.get("event_head", 0) + 1)
+        if old_manifest and old_prose is None and work_done \
+                and old_manifest.get("source_set_sha256") != manifest["source_set_sha256"]:
+            prose_doc["changes"].append(prose.uncompared(tx, run["main"], freeze_id, results.get("event_head", 0) + 1))
+        other = prose.other_changes(old_prose, now) if work_done else None
+        if other:
+            scan["warnings"].append(other)
+        if old_manifest and old_prose is None:
+            scan["warnings"].append({"code": "prose_conditions_not_compared", "detail": "the last freeze kept no "
+                                     "conditions of the running text; check by hand whether one of them changed"})
         xcheck = _crosscheck_proof_index(ws, run, [r["label"] for r in units_for_graph])
         if xcheck:
             scan["warnings"].append(xcheck)
@@ -544,12 +792,16 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
             "warnings": scan["warnings"], "ambiguities": scan["ambiguities"],
             "extractor": "builtin"})
         tx.write_text("execution_order", _execution_order(units_for_graph, graph))
+        tx.write_json("prose_conditions", prose_doc)
         from .findings import recompute_impacts      # R4 #2: main set / graph changed -> re-derive open issues
         impact_changes = recompute_impacts(tx, "freeze %s" % freeze_id)
         ev = tx.commit("freeze", detail={"freeze_id": freeze_id, "revision": revision, "created": created,
                                          "revised": revised, "reformatted": reformatted, "removed": removed,
                                          "relocated": relocated,
                                          "stale": stale_units, "impact_changes": impact_changes,
+                                         "kind_changed": kind_changed,
+                                         "prose_changes": [c["change_id"] for c in prose_doc["changes"]
+                                                           if c["state"] == "PENDING"],
                                          "stale_all_reasons": (impact or {}).get("reasons", [])})
     rebound, local_stale = _rebind_local_checks(ws, rebind_items)
     return {"freeze_id": freeze_id, "revision": revision, "units": len(units_for_graph), "created": created,
@@ -558,9 +810,27 @@ def freeze(ws, new_revision=False, allow_ambiguous=False, strict_crosscheck=Fals
             "macros_changed": (impact or {}).get("macros_changed", []),
             "stale_all_reasons": (impact or {}).get("reasons", []), "unchanged": len(unchanged), "removed": removed, "stale": stale_units,
             "cycles": graph["cycles"], "undefined_refs": graph["undefined_refs"],
+            **_proof_findings(graph, scan), "kind_changed": kind_changed,
+            "prose_changes": [prose.shown(c) for c in prose_doc["changes"] if c["state"] == "PENDING"],
             "warnings": scan["warnings"], "ambiguities": scan["ambiguities"], "event_head": ev["seq"],
             "extractor": "builtin", "local_checks_rebound": rebound, "local_checks_stale": local_stale,
             "impact_changes": impact_changes, "strict_crosscheck": bool(strict_crosscheck)}
+
+
+def _unread_numbers(graph):
+    """A warning about results that proofs cite by a number typed by hand which no current .aux explains."""
+    rows = graph.get("unread_numbers") or []
+    return [{"code": "typed_number_unread", "count": len(rows), "examples": rows[:10], "detail": "these citations give no "
+             "dependency: compile the paper so that its .aux is current, or record each with record --kind edge "
+             "(type semantic_dependency)"}] if rows else []
+
+
+def _proof_findings(graph, scan):
+    """What the index has to say about the proofs; each entry needs an answer before the result can pass."""
+    return {"unproved": graph["unproved"], "ambiguous_proofs": graph["ambiguous_proofs"],
+            "proof_cycles": graph["proof_cycles"], "cycle_citations": graph["cycle_citations"],
+            "self_citations": graph["self_citations"],
+            "proof_places": scan["proof_places"]}
 
 
 def _rev_of(statement_id):
@@ -689,14 +959,19 @@ def index_preview(ws):
     for r in scan["units"]:
         if r["label"]:
             labels.setdefault(r["label"], []).append(r["source_path"])
+    # a result that is frozen already keeps its unit id, so that places recorded under that id are found
+    known = old_unit_table(ws, ws.load("results")) if ws.read_json("frozen_manifest") else {}
     tmp = []
-    for n, r in enumerate(scan["units"], 1):
-        r["unit_id"] = "PREVIEW-%d" % n
+    for n, (r, uid) in enumerate(match_units(scan["units"], known)[0], 1):
+        r["unit_id"] = uid or "PREVIEW-%d" % n
         tmp.append(r)
-    g = tex_index.build_graph(tmp, scan["proofs"], scan["labels"], scan["refs"], sha256_text)
-    return {"files": [{k: v for k, v in f.items() if k != "_text"} for f in scan["files"]],
+    g = tex_index.build_graph(tmp, scan["proofs"], scan["labels"], scan["refs"], sha256_text, layout=scan["layout"])
+    return {"reference_mode": "two-file" if run.get("supplement_mode") == "separate-self-contained" else
+            run.get("reference_mode"),
+            "files": [{k: v for k, v in f.items() if k != "_text"} for f in scan["files"]],
             "units": [{"kind": r["kind"], "label": r["label"], "source_path": r["source_path"],
                        "line_start": r["line_start"], "line_end": r["line_end"]} for r in tmp],
             "duplicate_labels": {k: v for k, v in labels.items() if len(v) > 1},
             "edges": g["edges"], "cycles": g["cycles"], "undefined_refs": g["undefined_refs"],
-            "ambiguities": scan["ambiguities"], "warnings": scan["warnings"]}
+            **_proof_findings(g, scan),
+            "ambiguities": scan["ambiguities"], "warnings": scan["warnings"] + _unread_numbers(g)}

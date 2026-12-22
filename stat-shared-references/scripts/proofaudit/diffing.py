@@ -94,7 +94,7 @@ def build_state_image(ws, current=False):
                  "canonical_sha256": (old[uid]["statement"] or {}).get("canonical_sha256") if uid in old else None}
         img["statements"][uid] = entry
     g = tex_index.build_graph(tmp, scan["proofs"], scan["labels"], scan["refs"], sha256_text,
-                              sem_fn=semantic_token_sha256)
+                              sem_fn=semantic_token_sha256, layout=scan["layout"])
     img["proofs"] = {nn["unit_id"]: nn.get("proof_sha256") for nn in g["nodes"]}
     img["proofs_sem"] = {nn["unit_id"]: nn.get("proof_semantic_sha256") for nn in g["nodes"]}
     img["fingerprints"] = tex_index.compute_fingerprints(scan["files"], tmp, g["nodes"])
@@ -170,30 +170,33 @@ def diff(ws, frm, to="current"):
             out["statements_added"].append(uid)
         elif sb is None:
             out["statements_removed"].append(uid)
-        elif sa["verbatim_sha256"] != sb["verbatim_sha256"] or (
+        elif sa["verbatim_sha256"] != sb["verbatim_sha256"] or sa["kind"] != sb["kind"] or (
                 sa.get("canonical_sha256") != sb.get("canonical_sha256")):
             canon_changed = sa.get("canonical_sha256") != sb.get("canonical_sha256")
-            fmt_only = (not canon_changed and sa.get("semantic_token_sha256") is not None
+            fmt_only = (not canon_changed and sa["kind"] == sb["kind"]
+                        and sa.get("semantic_token_sha256") is not None
                         and sa.get("semantic_token_sha256") == sb.get("semantic_token_sha256"))
             if fmt_only:
                 out["statements_reformatted"].append({"unit_id": uid, "kind": sb["kind"], "label": sb.get("label")})
                 continue
-            fields = [f for f in ("verbatim_sha256", "semantic_token_sha256", "canonical_sha256")
+            fields = [f for f in ("kind", "verbatim_sha256", "semantic_token_sha256", "canonical_sha256")
                       if sa.get(f) != sb.get(f)]
             out["statements_changed"].append({"unit_id": uid, "kind": sb["kind"], "label": sb.get("label"),
                                               "fields": fields, "change_class": "SEMANTIC"})
-            if sb["kind"] == "definition":
+            if "definition" in (sa["kind"], sb["kind"]):
                 out["definitions_changed"].append(uid)
-            elif sb["kind"] in ("assumption", "condition", "hypothesis"):
+            elif {sa["kind"], sb["kind"]} & {"assumption", "condition", "hypothesis"}:
                 out["assumptions_changed"].append(uid)
     for uid in sorted(set(a["proofs"]) & set(b["proofs"])):
         pa, pb = (a.get("proofs_sem") or {}).get(uid), (b.get("proofs_sem") or {}).get(uid)
+        if a["proofs"][uid] == b["proofs"][uid]:
+            continue
         if pa is not None and pb is not None:
             if pa != pb:
                 out["proofs_changed"].append(uid)
-            elif a["proofs"][uid] != b["proofs"][uid]:
+            else:
                 out["proofs_reformatted"].append(uid)
-        elif a["proofs"][uid] != b["proofs"][uid]:       # no semantic hash on one side: conservative
+        else:                                            # no semantic hash on one side: conservative
             out["proofs_changed"].append(uid)
     impact = tex_index.fingerprint_impact(
         a.get("fingerprints"), b.get("fingerprints"), list(a.get("edges", [])) + list(b.get("edges", [])),

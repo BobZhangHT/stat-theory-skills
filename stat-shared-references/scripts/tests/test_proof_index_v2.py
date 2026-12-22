@@ -73,13 +73,23 @@ class S1Attribution(unittest.TestCase):
         self.assertIn("thm:main", u["lem:a"]["mentions"])
 
     def test_e_two_file_edge_not_reversed(self):
-        rc, d = run(FIX / "e" / "main.tex", FIX / "e" / "supp.tex")
+        with tempfile.TemporaryDirectory() as td:
+            for name in ("main.tex", "supp.tex"):
+                shutil.copy(FIX / "e" / name, td)
+            write(Path(td) / "main.aux", "\\newlabel{thm:main}{{1}{1}}\n")
+            rc, d = run(Path(td) / "main.tex", Path(td) / "supp.tex")
         u = by_label(d)
         self.assertIn("lem:s1", u["thm:main"]["depends_on"])
         self.assertNotIn("thm:main", u["lem:s1"]["depends_on"])
         self.assertNotIn("dependency_cycle", fids(d))
         self.assertEqual(d["reference_mode"], "two-file")
-        self.assertIn("attribution_inferred", fids(d))
+        self.assertEqual(u["thm:main"]["proof_attribution"], ["explicit-title"])
+
+    def test_a_printed_number_without_an_aux_credits_nobody(self):
+        # "Proof of Theorem 1" may mean a theorem this source no longer has, even when it holds only one.
+        rc, d = run(FIX / "e" / "main.tex", FIX / "e" / "supp.tex")
+        self.assertEqual(by_label(d)["thm:main"]["proof_attribution"], [])
+        self.assertIn("proof_title_unresolved", fids(d))
 
     def test_explicit_title_and_title_refs_not_dependencies(self):
         rc, d = run(FIX / "a" / "paper.tex")
@@ -150,7 +160,7 @@ class S1Attribution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             rc, d = run(write(Path(td) / "p.tex", tex))
         self.assertEqual(by_label(d)["thm:m"]["proof_attribution"],
-                         ["nearest-unproved (sketch)", "nearest-unproved"])
+                         ["nearest-unproved (sketch)", "sole-unproved"])
         self.assertNotIn("proof_without_statement", fids(d))
 
 
@@ -185,13 +195,13 @@ Text.\label{thm:real}
 \newtheorem*{mainthm}{Main Theorem}
 \newtheorem{ex}{Example}
 \declaretheorem[name=Lemma]{mylem}
-\newtheorem{obs}{Observation}
+\newtheorem{princ}{Principle}
 \begin{defn}\label{d1}D\end{defn}
 \begin{conj}\label{c1}C\end{conj}
 \begin{mainthm}\label{m1}M\end{mainthm}
 \begin{ex}\label{e1}E\end{ex}
 \begin{mylem}\label{l1}L\end{mylem}
-\begin{obs}\label{o1}O\end{obs}
+\begin{princ}\label{o1}O\end{princ}
 \begin{hypothesis}\label{h1}H\end{hypothesis}
 \begin{property}\label{p1}P\end{property}
 """)
@@ -201,7 +211,7 @@ Text.\label{thm:real}
                                  "e1": "example", "l1": "lemma", "h1": "hypothesis",
                                  "p1": "property"})
         unk = findings(d, "unknown_theorem_env")
-        self.assertEqual([f["evidence"]["env_name"] for f in unk], ["obs"])
+        self.assertEqual([f["evidence"]["env_name"] for f in unk], ["princ"])
         self.assertEqual(unk[0]["status"], "WARN")
 
 
@@ -326,6 +336,28 @@ class S10ReferenceMode(unittest.TestCase):
         self.assertEqual(d["provenance"]["supplement_mode"], "none")
 
 
+    def test_labels_imported_with_xr_are_no_leak(self):
+        for head, ref, leaks in (("", "t", True), ("\\externaldocument{main}\n", "t", False),
+                                 ("\\externaldocument[M-]{main}\n", "M-t", False), ("\\externaldocument[M-]{main}\n", "t", True)):
+            with self.subTest(head=head, ref=ref), tempfile.TemporaryDirectory() as td:
+                m = write(Path(td) / "main.tex", "\\newtheorem{theorem}{Theorem}\n\\begin{theorem}\\label{t}T\\end{theorem}\n")
+                s = write(Path(td) / "supp.tex", head + "\\begin{proof}[Proof of Theorem~\\ref{%s}]\nSo $x=1$.\n\\end{proof}\n" % ref)
+                rc, d = run(m, s)
+                self.assertEqual("cross_file_ref_leak" in fids(d), leaks)
+                self.assertNotIn("undefined_ref", fids(d))
+
+    def test_a_command_that_cites_a_result_itself_gives_an_edge(self):
+        with tempfile.TemporaryDirectory() as td:
+            m = write(Path(td) / "main.tex", "\\newtheorem{theorem}{Theorem}\n\\newcommand{\\first}{Theorem~\\ref{t}}\n"
+                      "\\begin{theorem}\\label{t}T\\end{theorem}\n\\begin{theorem}\\label{u}By \\first, U.\\end{theorem}\n"
+                      "\\begin{proof}[Proof of \\first]\nSo $x=1$.\n\\end{proof}\n"
+                      "\\begin{proof}[Proof of Theorem~\\ref{u}]\nBy \\emph{\\first}, $y=1$, see \\ref{gone}.\n\\end{proof}\n")
+            rc, d = run(m)
+            units = by_label(d)
+            self.assertEqual((units["u"]["depends_on"], units["t"]["depends_on"]), (["t"], []))
+            self.assertEqual((units["u"]["line"], findings(d, "undefined_ref")[0]["evidence"]["line"]), (4, 9))
+
+
 class S11Encoding(unittest.TestCase):
     def test_gbk_falls_back_with_warn(self):
         rc, d = run(FIX / "d" / "gbk.tex")
@@ -377,6 +409,7 @@ class S11Encoding(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             m = write(Path(td) / "main.tex", (FIX / "e" / "main.tex").read_text(encoding="utf-8"), "\r\n")
             s = write(Path(td) / "supp.tex", (FIX / "e" / "supp.tex").read_text(encoding="utf-8"), "\r\n")
+            write(Path(td) / "main.aux", "\\newlabel{thm:main}{{1}{1}}\n", "\r\n")
             rc, d = run(m, s)
         self.assertIn("lem:s1", by_label(d)["thm:main"]["depends_on"])
 
@@ -399,14 +432,14 @@ class ExitCodesAndConsole(unittest.TestCase):
 
 class S13Digest(unittest.TestCase):
     def test_version_and_digest_shape(self):
-        self.assertEqual(pi.SCRIPT_VERSION, "1.2.0")
+        self.assertEqual(pi.SCRIPT_VERSION, "1.3.0")
         rc, d = run(FIX / "b" / "paper.tex")
-        self.assertEqual(d["provenance"]["script_version"], "1.2.0")
+        self.assertEqual(d["provenance"]["script_version"], "1.3.0")
         self.assertRegex(d["provenance"]["rules_digest"], r"^[0-9a-f]{16}$")
 
     def _digest_of_copy(self, td: Path, newline: bytes, tweak: bool = False) -> str:
         td.mkdir(parents=True, exist_ok=True)
-        for n in ("proof_index.py", "proof_index_rules.py"):
+        for n in ("proof_index.py", "proof_index_rules.py", "proof_attribution.py", "tex_theorems.py"):
             data = (SCRIPTS / n).read_bytes().replace(b"\r\n", b"\n")
             if tweak and n == "proof_index.py":
                 data += b"\n# tweak\n"

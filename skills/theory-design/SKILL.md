@@ -113,7 +113,7 @@ Before invoking any web search, consult the durable literature cache at `~/.clau
 - `citation-purpose-protocol.md` — for `lineage_positioning` and `benchmark_claim` role identification of the anchor papers.
 - `applicability-axes.md` — when matching cached papers to the topic signature's axis declarations (data structure, regime, framework, etc.).
 
-Procedure: read the INDEX (and any relevant domain shards under `~/.claude/literature_cache/domains/`) to identify which papers in the topic's theoretical line are already cached at `source_checked` or higher. Result-scoped loads only. The cache hits become the starting set; the four parallel-agent searches in 0.5B target only the cache misses.
+Procedure: read the INDEX (and any relevant domain shards under `~/.claude/literature_cache/domains/`) to identify which papers in the topic's theoretical line are already cached at `source_checked` or higher. Result-scoped loads only. The cache hits become the starting set; the searches in 0.5B target only the cache misses, except the preprint search, which always runs.
 
 Cache hits at `independently_checked` or higher are admissible as lineage anchors and benchmarks without a fresh fetch. Cache hits at `source_checked` are admissible for background and prose-only positioning; promotion to `independently_checked` is required if the paper enters the positioning argument as a benchmark.
 
@@ -131,52 +131,22 @@ Topic signature:
 - Application area (if applicable): [causal inference / genomics / finance / etc.]
 ```
 
-### 0.5B: Multi-source T1 literature search (parallel)
+### 0.5B: Literature search (parallel)
 
-Run in parallel — use Agent tool for each search agent:
+One search agent per row (Agent tool); query templates in
+`../stat-shared-references/theory-search-templates.md`.
 
-**Agent 1: T1 statistics journals (last 5 years preferred)**
-```
-Search Semantic Scholar API:
-  query = [topic signature components]
-  year = current_year - 5 .. current_year
-  venue ∈ {Annals of Statistics, JASA T&M, JASA ACS, AOAS, JRSS-B, Biometrika,
-            Bernoulli, EJS, Statistica Sinica, Biostatistics, JCGS}
-  fields = title, authors, year, abstract, venue, citationCount, externalIds
+| Agent | Where | Period | Keep |
+|---|---|---|---|
+| 1. T1 statistics journals | Annals of Statistics, JASA T&M, JASA ACS, AOAS, JRSS-B, Biometrika, Bernoulli, EJS, Statistica Sinica, Biostatistics, JCGS | last 5 years, the last 3 first | the 10-15 most relevant; drop older papers that nobody cites |
+| 2. T1 ML/AI venues | NeurIPS, ICML, ICLR, COLT, AISTATS, JMLR, UAI | as above | as above |
+| 3. T1 econometrics journals, if applicable | Econometrica, Journal of Econometrics, Review of Economic Studies, Quantitative Economics, JBES, Econometric Theory, RFS, JF | as above | as above |
+| 4. Canonical papers, which define the current framework | broader topic signature, sorted by citations | last 10 years | 10 |
+| 5. Preprints, where a competing result appears first | arXiv, by topic, by the claim itself, and by the authors of the closest papers | last 24 months, every page of the results | every close one |
 
-Apply filters:
-  - Sort by recency; prefer last 3 years
-  - Drop low-citation older papers
-  - Keep top 10-15 most-relevant
-```
-
-**Agent 2: T1 ML/AI conferences (last 5 years preferred)**
-```
-WebSearch + Semantic Scholar:
-  query = [topic signature components]
-  venue ∈ {NeurIPS, ICML, ICLR, COLT, AISTATS, JMLR, UAI}
-  
-Same filtering rules.
-```
-
-**Agent 3: T1 econometrics journals (if applicable)**
-```
-Search:
-  venue ∈ {Econometrica, Journal of Econometrics (JOE), Review of Economic Studies,
-            Quantitative Economics, JBES, Econometric Theory, RFS, JF}
-```
-
-**Agent 4: Highly-cited "consensus" papers (last 10 years)**
-```
-Search:
-  query = broader topic signature
-  sort = citationCount desc
-  year = current_year - 10 .. current_year
-  limit = 10
-
-Purpose: identify what the field considers CANONICAL recent work
-(papers that define the current framework).
-```
+Agents 1 to 4 show how the field frames the problem. Agent 5 is for novelty: journal papers are often
+on arXiv for more than a year before they appear. Log every query with its date and its closest hit in
+the search log of `LITERATURE_ANCHOR.md`, also when it finds nothing.
 
 ### 0.5C-0.5F: Extract, summarise inertia, choose positioning, derive constraints
 
@@ -403,9 +373,12 @@ Q4.1: Is the target estimand identified under your model?
 Q4.2: Can identification fail for plausible data configurations?
       Address weak / partial / no identification explicitly.
 
-Q4.3: Are identification conditions VERIFIABLE in data, or only theoretical?
-      (E.g., positivity in causal inference is verifiable; no-unobserved-confounding
-       is not.)
+Q4.3: Which identification conditions hold by design, which can the data contradict,
+      and which rest on argument alone?
+      (E.g., a randomized trial that gives every arm a positive probability in every target
+       stratum has positivity of assignment by design, not of treatment received, adherence,
+       censoring or transport. In observational data an overlap diagnostic can reveal a
+       violation but cannot establish positivity. No-unobserved-confounding cannot be tested.)
 ```
 
 ### M5: Theoretical guarantees needed
@@ -524,7 +497,8 @@ Q3.1: For each assumption of the chosen method, ask:
       - If not: what plausibility argument substitutes for verification?
 
 Q3.2: Standard checks for common methods:
-      - Causal inference: positivity (verifiable), no-unmeasured-confounding (sensitivity)
+      - Causal inference: positivity (of assignment by the randomization protocol, otherwise
+        overlap diagnostics), no-unmeasured-confounding (sensitivity)
       - Regression: linearity (residual plots), homoskedasticity (Breusch-Pagan), normality (QQ)
       - Time series: stationarity (KPSS), mixing structure
       - High-dim: sparsity heuristics, RE condition (approximate check)
@@ -620,15 +594,16 @@ After the type-specific workflow, run these universal checks:
 - Is the contribution clearly stated in 1-2 sentences?
 - Does it match the paper-type's expected contribution kind?
 - Cross-reference against LITERATURE_ANCHOR.md:
-  * Is the contribution genuinely distinct from the 10-15 recent T1 papers?
-  * Is there a "kill shot" risk — a recent paper that scoops 80% of this?
+  * Is the contribution genuinely distinct from the anchor papers and the preprints?
+  * Is there a "kill shot" risk — a recent paper or preprint that scoops 80% of this?
   * Is the contribution magnitude appropriate for the positioning chosen
     (incremental / lateral / disruptive)?
 - For DISRUPTIVE positioning: does the framework actually justify the deviation?
 - For INCREMENTAL positioning: is the refinement substantial enough to publish?
 ```
 
-Cross-check with `/novelty-check` or `/research-lit` if available.
+Before answering, run the preprint search of 0.5B again with the claim as it now stands, and log it.
+The strongest answer a search supports is "no close prior work found by [date] with these queries".
 
 ### X2.5: Positioning audit (literature-anchored)
 

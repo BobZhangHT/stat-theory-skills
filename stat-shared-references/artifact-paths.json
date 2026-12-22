@@ -25,6 +25,7 @@
     "index_dir": "audit/01_index",
     "proof_index": "audit/01_index/proof_index.json",
     "proof_index_md": "audit/01_index/PROOF_INDEX.md",
+    "prose_conditions": "audit/01_index/prose_conditions.json",
     "check_plan": "audit/01_index/CHECK_PLAN.md",
     "execution_order": "audit/01_index/EXECUTION_ORDER.md",
     "statements_dir": "audit/01_index/statements",

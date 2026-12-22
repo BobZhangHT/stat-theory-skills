@@ -37,7 +37,8 @@ claim under top-journal standards?
 | `CONTRADICTED[X]` | ✓ | result conflicts with prediction | red flag — follow CONTRADICTED protocol (A2.5) |
 
 **Reason codes for PARTIAL / CONTRADICTED**:
-- `[path]` — asymptotic path violated (e.g., n varies but `s log d/n` not held fixed)
+- `[path]` — the grid does not follow the theorem's asymptotic path, or cannot tell the claimed rate
+  from its rivals (e.g., `s log d/n` held fixed while a rate in `s log d/n` is claimed)
 - `[metric]` — measured quantity does not match what the theorem bounds
 - `[precision]` — too few replications; MCSE too large to identify the claim
 - `[grid]` — too few cells (e.g., 3 sample sizes for rate verification)
@@ -72,21 +73,23 @@ Audit severity = function of (priority, tag). PRIMARY-claim + `NO` or
 
 | Criterion | Status | Issue |
 |-----------|--------|-------|
-| Asymptotic path declared | ❌ | n varies but d fixed; theorem 1 says "fixed d", so OK |
-| Loss object matches theorem | ⚠ | Theorem says ‖θ̂−θ*‖, paper measures MSE; slope target = -2a not -a |
+| Asymptotic path declared | ✅ | n varies with d fixed, as Theorem 1 assumes |
+| Loss object matches theorem | ⚠ | Theorem 1 is an O_P bound on ‖θ̂−θ*‖, which does not control the MSE; report quantiles of √n‖θ̂−θ*‖ |
 | ≥6 cells along path | ❌ | Only 3 n values; cannot reliably fit slope |
 | MCSE reported | ❌ | No standard errors on MSE estimates |
-| Slope estimate with CI | ❌ | Plot shown but no slope number |
+| Trend estimate with CI | ❌ | Plot shown, but no slope and no interval |
 | Paired across methods | UNKNOWN | Code not provided; cannot tell if methods share seeds |
 | B selected by MCSE target | ⚠ | B=500 fixed, no justification |
 | Failure rate reported | ❌ | Not stated |
 | Stress tests | ⚠ | Only baseline; no assumption violations |
 | Anti-cherry-picking | ⚠ | Single θ value; no preregistration of headline |
 | Figure shows MC uncertainty | ❌ | No error bars or bands |
-| Caption is content-bearing | ⚠ | Caption says "MSE vs n" but does not state DGP, B, theoretical slope |
+| Design stated with the figure | ⚠ | Neither the caption nor the text around it states the DGP, B or the claimed rate |
 
 ### Severity
-- 3 ❌ critical: too few cells, no MCSE, no slope estimate
-- 4 ⚠ moderate: loss object mismatch, B not justified, single θ, weak caption
+- 5 ❌ critical: too few cells, no MCSE, no interval for the growth of the normalized error, failure
+  rate not stated, no error bars
+- 5 ⚠ moderate: loss object mismatch, B not justified, no stress test, single θ, design not stated
+- 1 UNKNOWN: pairing across methods; ask for the code
 - Verdict: PARTIAL verification of Theorem 1
 ```

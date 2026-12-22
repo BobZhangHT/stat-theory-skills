@@ -51,7 +51,7 @@ The file begins with the standard artifact manifest header per `proof-audit-sche
 | Proof writing | `proof-writer` applicability blocks | `proof-writer` only **claims** a source status per `CLOSED-CITED` obligation (`claimed_source_status`, crosswalk in `proof-audit-schema.md` section 6); the calling skill (`proof-repair`/`proofcheck`) writes or upgrades the lock row, and only a quote receipt (verbatim span + locator + source hash) upgrades a level. |
 | Theory polish | `stat-theory-polish` (read-only) | Uses only an existing admissible row for the same citation site and purpose (a row for the same paper at another site does not count) when a citation replaces a derivation. Creates and upgrades no row: with no admissible row it keeps the derivation and reports the candidate to the owner skills above. |
 | Re-audit | `/proofcheck --post-repair` Step P3.7 (NEW) | Read-only; verifies the lock manifest is consistent with the cache state and the patched paper's citations. |
-| Final sign-off | author (manual) | Reviews every load-bearing row; promotes to `human_signed` where required by `citation-purpose-protocol.md`'s verification gate; signs the file. |
+| Final sign-off | author (manual) | Brings every row in force to the sign-off floor of its purpose (last row of the gate in `citation-purpose-protocol.md`; `human_signed` for the load-bearing, benchmark and comparative ones); signs the file. |
 
 ## Initialization (stat-paper-plan Step 5.7, NEW)
 
@@ -95,14 +95,19 @@ This file becomes the read-only canonical record. Subsequent skills append rows;
 Each owner skill that updates the lock manifest follows the same discipline:
 
 1. **Read before write**. Read the current state of `cited_results.lock.md` to know which rows already exist.
-2. **Append new rows, do not edit old rows** (so "one row per citation site" below means one *current* row per site and purpose; an upgrade appends a row at the higher level and the older row stays as history). Old rows are historical record. If a citation is upgraded (e.g., from `lineage_positioning` to `benchmark_claim` because the paper later moved to a comparative claim in the contribution paragraph), add a new row with the new purpose; the old row remains.
+2. **Append new rows, do not edit old rows.** The row *in force* for a site, reference and purpose is the last one in the file; earlier ones stay as history and are not gated.
+   - A new verification level (higher, or lower because the entry changed): append a row with that level. `/lit-cache verify` reaches `source_checked`; the next two levels are described in `cache-verification-states.md` (Transition rules) and `lit-cache-verify-protocol.md`.
+   - A further purpose (e.g., `benchmark_claim` after `lineage_positioning`, because the paper later moved to a comparative claim in the contribution paragraph): append a row with the new purpose. Both rows are in force.
+   - A claim that is downgraded, or a citation that is removed: append a row with the purpose it now has (`none` after a removal) and, as a part of its own between semicolons, `replaces: <old purpose>` in the bridge column. This retires the older row, which otherwise keeps failing the floor.
 3. **Match the cache entry's verification state at write time** (an LLM-asserted level without a quote receipt is recorded as `unverified_extract`/`NOT_CHECKED`). If the cache entry is `source_checked` when the row is created, the row records `source_checked` even if the entry is later upgraded.
 4. **Record the bridge explicitly.** For `partial`, `same_family`, `benchmark_claim` auxiliary axes, and `lineage_positioning` cross-family use, the `Axis or lineage bridge recorded` column must name the specific bridge artifact (Lemma A.4, PATCHES.md Patch-7, etc.) or describe the family relationship.
-5. **One row per citation site, not per reference.** The same paper cited at two sites generates two rows with different purposes; the same paper cited at one site generates one row.
+5. **One row in force per site, reference and purpose.** The same paper at two sites has two rows; at one site it has one row for each purpose it serves there. A `|` inside a cell is written `\|`.
 
 ## Consistency Validation
 
 `/proofcheck --post-repair` (new Step P3.7) and `/stat-mock-review` (Step 3 read) perform read-only validation:
+
+The checks read the rows in force (Update Discipline, item 2).
 
 - Every row's `Reference` resolves to an existing cache entry.
 - Every row's `Entry hash at decision` matches the cache entry's current hash, OR the row is flagged STALE in the validation report.
@@ -110,16 +115,15 @@ Each owner skill that updates the lock manifest follows the same discipline:
 - Every `attribution` row (a re-proved result credited to its owner; `proof-architecture-register.md`) is at `source_checked` or higher, `independently_checked` at sign-off; if not, GAP.
 - Every `axis or lineage bridge recorded` column for `partial` rows points to an existing artifact.
 
-Validation findings are written to `audit/08_post_repair/lock_manifest_validation.md` (the one location; `proofcheck --post-repair` Step P3.7 writes the same file). The findings are warnings, not blockers, except for verification-floor gaps on load-bearing rows and on `attribution` rows: those block submission until upgraded or downgraded (`cache_queue_lint.py`).
+Validation findings are written to `audit/08_post_repair/lock_manifest_validation.md` (the one location; `proofcheck --post-repair` Step P3.7 writes the same file). The findings are warnings, not blockers, except for verification-floor gaps on load-bearing rows and on `attribution` rows: those block submission until upgraded or downgraded (`cache_queue_lint.py`, which also fails on a row it cannot read). At sign-off `cache_queue_lint.py --require-signed` checks the floors of every purpose.
 
 ## Conflict Resolution
 
-Multiple skills may attempt to add rows referencing the same citation site (e.g., both `stat-paper-write` Step 2.5 and `proof-repair` Step 4 want to add a row for `REPAIR_PLAN.md#I-03`). The conflict resolution is:
+Several skills may record the same citation (e.g., `stat-paper-write` Step 2.5 and `proof-repair` Step 4 for `REPAIR_PLAN.md#I-03`). Compare the new record with the row in force for its site, reference and purpose:
 
-1. **First-writer-wins for the citation site.** Subsequent writers check whether the citation site already has a row.
-2. **If the existing row is at a lower verification level**, the subsequent writer adds a new row (does not modify the old) with the upgraded level. The previous row is preserved as historical record.
-3. **If the existing row is at a higher or equal level**, the subsequent writer logs a no-op note in the manifest comments and proceeds.
-4. **If the citation purpose differs**, both rows coexist. This is the documented mechanism for the same paper supporting different purposes at the same site (rare but possible during a transition).
+1. **There is none**: append the row. Rows for other purposes at the same site stay in force beside it.
+2. **The verification level of the cache entry has changed**: append a row with the present level, also when it is lower (the source changed, or a check failed). An older, higher row would keep the gate open for a check that no longer holds.
+3. **The level is the same**: two skills recorded one decision. Append nothing.
 
 ## Why No Separate `/lock-citations` Skill
 
@@ -138,5 +142,5 @@ If the responsibility grows (e.g., automated reverse-index generation across man
 ## Honest Limits
 
 - The lock manifest is documentation, not enforcement. A skill that fails to update the lock when adding a citation introduces silent drift; the validation step in `--post-repair` and mock-review catches this only post-hoc.
-- The "first-writer-wins" rule depends on skills checking the manifest before writing. Skills that batch-write without reading first will create duplicate rows; the validation step flags duplicates.
-- The schema records `Verification level at decision`, which is what the project's audit history depends on. If the cache entry is later demoted (e.g., re-extraction failed source reconciliation), the lock manifest still records the old level. The downstream re-audit reports this as a contamination warning; the user decides whether to re-verify the project's decisions against the demoted cache.
+- A skill that writes without reading the manifest first may repeat the row in force. This changes nothing: the last row for a site, reference and purpose counts.
+- The schema records `Verification level at decision`, which is what the project's audit history depends on. If the cache entry is later demoted (e.g., re-extraction failed source reconciliation), the row in force keeps the old level until a row with the new one is appended. The downstream re-audit reports the difference; the user decides whether to re-verify the project's decisions against the demoted cache.

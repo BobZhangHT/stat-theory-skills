@@ -4,7 +4,7 @@ The dialogue discipline is in `codex-protocol.md`. This is the per-finding evalu
 shape and a worked round-by-round record.
 
 
-Follow the repo's `../stat-shared-references/codex-protocol.md` (Codex Discussion Protocol) — Codex is an
+Follow `../codex-protocol.md` (Codex Discussion Protocol) — Codex is an
 **adversarial reviewer to discuss with, not an oracle to defer to.** Every
 Codex finding requires explicit ACCEPT / PUSH BACK / REQUEST CLARIFICATION.
 
@@ -58,7 +58,7 @@ For EACH Codex finding, decide explicitly:
 | 3 | [...] | REQUEST CLARIFICATION | [what is ambiguous] |
 ```
 
-**Forbidden behaviors** (from ../stat-shared-references/codex-protocol.md):
+**Forbidden behaviors** (from `../codex-protocol.md`):
 - Silent wholesale acceptance to avoid friction
 - Silent rejection to defend prior work
 - ACCEPT without recording why the finding was correct
@@ -78,7 +78,7 @@ Continue until one of:
 
 #### Final: Write `papers/<paper-name>/design/codex_discussion.md`
 
-Required structure (from ../stat-shared-references/codex-protocol.md):
+Required structure (from `../codex-protocol.md`):
 ```markdown
 # Codex Discussion Log — theory-design for [topic]
 

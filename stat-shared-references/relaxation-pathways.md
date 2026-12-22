@@ -38,7 +38,7 @@ Use the user-confirmed classification from Step 0.5 to FILTER which pathways app
 | i.i.d. → Stationary α-mixing | `MIX/TS` `ANY` `ANY` | Covariance inequalities + blocking | Bradley (2005, *Prob Surveys*); Dedecker et al. (2007, Springer) |
 | i.i.d. → Martingale difference | `MDS/SEQ` `ANY` `ANY` | MDS CLT + martingale concentration | Hall & Heyde (1980); Brown (1971, *AoMS*); McLeish (1974, *AoP*) |
 | i.i.d. → Markov / geom. ergodic | `MARKOV` `ANY` `ANY` | Drift-minorization + regeneration / Poisson eq | Meyn & Tweedie (2009, Cambridge); Jones (2004, *Prob Surveys*) |
-| Independent → Clustered/Panel | `PANEL` `ANY` `ANY` | Cluster CLT + within-group dependence | Liang & Zeger (1986, *Biometrika*); Hansen (2007, *Ectrica*); Cameron et al. (2011, *JBES*) |
+| Independent → Clustered/Panel | `PANEL` `ANY` `ANY` | Cluster CLT + within-group dependence | Liang & Zeger (1986, *Biometrika*); Hansen (2007, *J Ectrx*); Cameron et al. (2011, *JBES*) |
 
 **Tail / moment relaxation**
 
@@ -64,7 +64,7 @@ Use the user-confirmed classification from Step 0.5 to FILTER which pathways app
 |-----------|------|-----------|----------------|
 | Compact Θ → Growing compact (r_n→∞) | `ANY` `PAR/SEMI` `CLA` | Compactness preserved at each n + sup control | Andrews (1994, *Handbook of Ectrx*); Newey & McFadden (1994, *Handbook*) |
 | Compact Θ → Noncompact / sieve | `ANY` `NONPAR` `CLA/FS` | Coercivity + sieve / localization / peeling | Shen & Wong (1994, *AoS*); van de Geer (2000, Cambridge) |
-| Fixed design → Random design | `IID` `PAR/SEMI` `HD/FS` | Design concentration + RIP / RE | Hsu, Kakade & Zhang (2012, *FoCM*); Oliveira (2016, *PTRF*) |
+| Fixed design → Random design | `IID` `PAR/SEMI` `HD/FS` | Design concentration + RIP / RE | Hsu, Kakade & Zhang (2014, *FoCM*); Oliveira (2016, *PTRF*) |
 | Lipschitz → Holder / Sobolev | `ANY` `NONPAR` `ANY` | Modulus-of-continuity + entropy | van der Vaart & Wellner (1996); Gine & Nickl (2016, Cambridge) |
 | Fixed d → d/n → γ | `IID` `PAR` `PROP` | Random matrix asymptotics / deterministic equivalents | Bai & Silverstein (2010); Johnstone (2001, *AoS*) |
 | n≫d → d≫n high-dim | `IID` `PAR/SEMI` `HD` | Sparsity + regularization + restricted geometry | Buhlmann & van de Geer (2011); Wainwright (2019) |
@@ -83,8 +83,8 @@ Use the user-confirmed classification from Step 0.5 to FILTER which pathways app
 
 After user confirms framework on three axes, FILTER pathways:
 
-1. **Drop irrelevant pathways**: If user said `IID`, drop pathways tagged `MIX`, `MARKOV`, `PANEL` etc.
-2. **Keep `ANY`-tagged pathways**: They apply to all data/framework/regime combinations
+1. **Start from the left side of the row.** A pathway is relevant when the paper makes the assumption on its left. The data tag of a dependence row names the setting it leads to, so an i.i.d. paper keeps the `MIX`, `MDS`, `MARKOV` and `PANEL` rows: they are the ways to relax independence. Drop such a row when the application cannot have that structure (no time order, no groups)
+2. **Then read the tags of the other rows as the setting the row leads to.** A row that changes the regime carries the tag of its destination: `Fixed d → d/n → γ` is relevant exactly when $d$ is fixed. Keep it when growth of $d$ is plausible in the application. Drop a row when the paper violates a condition of the technique that the relaxation leaves in place, and keep `ANY`
 3. **Highlight ESSENTIAL pathways**: Those tagged matching all 3 user axes are likely the most relevant
 4. **Flag CONDITIONAL pathways**: Some pathways apply across multiple regimes — note which version of the technique applies in the user's regime
 
@@ -110,10 +110,9 @@ Filtered pathways (only show these):
 - Parametric → Partially linear: only if paper is moving from PAR to SEMI
 
 [IRRELEVANT — DROP]
-- Markov pathways (data is mixing, not Markov)
-- High-dim sparsity (regime is fixed-d)
-- Small-ball design (i.i.d. only)
-- Random matrix asymptotics (d fixed)
+- Markov pathways (no Markov structure in this application; mixing alone does not exclude one)
+- High-dim sparsity, random matrix asymptotics (a handful of covariates, so growth of d is not plausible)
+- Small-ball design (the technique needs i.i.d. data)
 - Cluster errors (no panel structure)
 ```
 

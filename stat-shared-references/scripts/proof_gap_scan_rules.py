@@ -6,7 +6,7 @@ sha256 digest of (script body + this file, CRLF normalized to LF) into every
 report for provenance.
 """
 
-RULES_VERSION = "1.3.1"
+RULES_VERSION = "1.4.0"
 
 # --- Status vocabulary (must match proof-writer SKILL.md and proof-closure-machinery.md) ---
 
@@ -54,6 +54,15 @@ VERIFICATION_ENUM_ALIASES = {
 WRITER_RESULTS = ["DRAFTED_COMPLETE", "BLOCKED"]
 WRITER_RESULT_DRAFTED = "DRAFTED_COMPLETE"
 WRITER_RESULT_BLOCKED = "BLOCKED"
+
+# Headings under which a package writes its proof ("## Proof", "## Full proof of Lemma 2", "## Proof (repaired)");
+# "## Proof Strategy" and "## Proof Obligations" hold none.
+PROOF_HEADING_RE = (r"(?i)(?:\d+(?:\.\d+)*[.):]?\s+)?(?:the\s+)?(?:(?:full|complete|detailed|formal|final|main|repaired|"
+                    r"corrected|revised|written)\s+)*proofs?(?:\s+(?:body|text|details|steps|write-?up))?"
+                    r"(?:\s*[(:,\u2013\u2014-].*|\s+(?:of|for)\b.*)?")
+# Text in a Markdown package that stands for a proof still to be written, besides what tex_theorems.no_argument knows:
+# "<proof here>", "[proof here]" (a formula in brackets is no placeholder) and a rule of dashes.
+PLACEHOLDER_RE = r"<[^>\n]*>|(?<!\\)\[(?=[^\]\n]*[A-Za-z]{3})[^\]\n$\\=]*\](?!\()|(?m:^[ \t]*(?:[-*_][ \t]*){3,}$)"
 
 # --- Obligation closure typing ---
 

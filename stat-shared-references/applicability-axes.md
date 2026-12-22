@@ -63,12 +63,12 @@ Every cache entry's `applicability_contract` declares values on these axes. Skil
 | `proportional` | $p/n \to \gamma \in (0, \infty)$ |
 | `high_d_sparse` | $\log p / n \to 0$ with sparsity $s$ |
 | `high_d_dense` | $p / n \to \infty$ without sparsity assumption |
-| `ultra_high_d` | $\log p$ comparable to or larger than $n$ |
+| `ultra_high_d` | $\log p \asymp n^{\xi}$ for some $\xi \in (0, 1)$: $p$ grows exponentially in a power of $n$. $\log p = O(n^{\xi})$ is only a ceiling, which fixed $p$ meets too: record it under `dimensions` |
 | `non_asymptotic` | finite-sample bounds with explicit constants |
 | `online` | streaming / online learning |
 | `streaming` | data arriving as a stream; cannot store past |
 | `large_population` | super-population framework |
-| `super_consistent` | $n^{1+\alpha}$-rate for $\alpha > 0$ |
+| `super_consistent` | rate faster than $\sqrt{n}$, for example $n$ (unit roots, change points, boundary of a support) |
 
 ### 4. `tail_condition`
 
@@ -129,7 +129,7 @@ Free-text describing the asymptotic path. Example values:
 - `n -> infinity; p fixed`
 - `n -> infinity; p/n -> gamma in (0, 1)`
 - `non-asymptotic; n >= 1 valid`
-- `p, n -> infinity; p / sqrt{n} -> infinity (ultra-high-d)`
+- `p, n -> infinity; log p = O(n^xi) for some xi in (0, 1) (a ceiling that admits ultra-high-d)`
 
 Free-text rather than enum because the asymptotic path is problem-specific.
 
@@ -191,9 +191,11 @@ The same axis name carries different families across domains. Selected examples 
 
 Per Codex round 3 V9 verdict: families must be conservatively defined. Sub-Gaussian and bounded-variance often require materially different proof devices (exponential concentration vs Chebyshev / moment-based concentration); they cannot be in the same family without bridge work. The lists below split historically-co-cited groups into tighter family clusters.
 
+Membership in one family says that two settings are close, not that a result transfers. Check the direction first. A result proved under the weaker condition covers the stronger one (`compatible`). A result proved under the stronger condition does not cover the weaker one until the step that uses the condition has been redone; that redone step is the bridge.
+
 | Domain | Family ID | Members | Within-family substitution |
 |---|---|---|---|
-| `highdim` | `highdim.tail_condition:exponential_concentration` | sub_gaussian, sub_exponential | Substitution often goes via Bernstein-type bounds with adjusted constants; treat as `same_family` with the citing skill noting the constant adjustment. |
+| `highdim` | `highdim.tail_condition:exponential_concentration` | sub_gaussian, sub_exponential | Sub-exponential is the weaker condition. For a mean of $n$ independent centered terms with norms at most $K$ the tail bound changes from $2e^{-cnt^2/K^2}$ to $2e^{-cn\min(t^2/K^2,\, t/K)}$ (dependent terms need a bound for their own dependence), so a sub-Gaussian result needs its concentration step redone with Bernstein's inequality, and its rate or its condition on $p$ can change. Adjusting constants is not a bridge. |
 | `highdim` | `highdim.tail_condition:moment_bounded` | polynomial_p_moment, bounded_variance | Within-family substitution usually requires a moment-bound-specific concentration step. Treat as `same_family` only when the citing proof uses moment-based concentration; otherwise downgrade to `partial` with explicit bridge. |
 | `highdim` | `highdim.tail_condition:bounded` | bounded, compactly_supported | Tight substitution via Hoeffding-type bounds. |
 | `highdim` | `highdim.tail_condition:heavy_tail` | heavy_tail, regularly_varying, alpha_stable | Substitution requires explicit heavy-tail technique. |
@@ -216,7 +218,8 @@ Codex's specific warning that motivated this refinement: "sub_gaussian, polynomi
 
 | Domain | Family ID | Members |
 |---|---|---|
-| `highdim` | `highdim.data_structure:independence` | iid, exchangeable |
+| `highdim` | `highdim.data_structure:independence` | iid |
+| `highdim` | `highdim.data_structure:exchangeability` | exchangeable (weaker than iid: exchangeable observations can be dependent, so a result for iid data does not cover them) |
 | `time_series` | `time_series.data_structure:short_memory` | α-mixing with exponential rate; β-mixing with polynomial rate $> 2$ |
 | `time_series` | `time_series.data_structure:long_memory` | regularly-varying autocorrelation; $d \in (0, 1/2)$ memory parameter |
 | `time_series` | `time_series.data_structure:non_stationary` | difference-stationary, trend-stationary, locally stationary |
@@ -255,8 +258,8 @@ The citing skill compares its `target_contract` against the cache entry's `appli
 |---|---|---|
 | `match` | exact equality on the axis | target = `iid`, cache = `iid` |
 | `compatible` | cache is at least as general as target | target = `iid`, cache = `exchangeable_or_iid` |
-| `same_family` | values differ but belong to the same namespaced family | target = `sub_exponential`, cache = `sub_gaussian`, both in `highdim.tail_condition:exponential_concentration` |
-| `partial` | difference present, not in same family, but possibly bridgeable | target = `iid`, cache = `mixing`; reachable via dependence-aware variant + bridge |
+| `same_family` | values differ, the cache is not more general, and both belong to the same namespaced family; the result does not transfer by itself | target = `sub_exponential`, cache = `sub_gaussian`, both in `highdim.tail_condition:exponential_concentration`; use in a proof, or in a comparison that treats the axis as equal, needs the redone concentration step as its bridge |
+| `partial` | difference present, not in same family, but possibly bridgeable | target = `mixing`, cache = `iid`; reachable via blocking or coupling as the bridge (the other way round, cache = `mixing` covers `iid`: `compatible`) |
 | `mismatch` | cache result does not cover the target and no family relation | target = `heavy_tail`, cache = `sub_gaussian` in domain where these are different families |
 
 The aggregate per-citation decision uses these verdicts as inputs; the rule depends on the citation purpose (see `citation-purpose-protocol.md`).

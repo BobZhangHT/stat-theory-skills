@@ -64,12 +64,13 @@ class RealRepoTest(unittest.TestCase):
         live = Path.home() / ".claude" / "skills"
         if not (live / "stat-shared-references" / "stat-theory-writing.md").exists():
             self.skipTest("live install not present")
-        code = skill_lint.main([
-            "--skills-dir", str(ROOT / "skills"),
-            "--shared-dir", str(ROOT / "stat-shared-references"),
-            "--install-root", str(live),
-            "--json-out", str(ROOT / "tests" / "fixtures" / "_lint.json"),
-        ])
+        with tempfile.TemporaryDirectory() as out:
+            code = skill_lint.main([
+                "--skills-dir", str(ROOT / "skills"),
+                "--shared-dir", str(ROOT / "stat-shared-references"),
+                "--install-root", str(live),
+                "--json-out", str(Path(out) / "lint.json"),
+            ])
         self.assertEqual(code, 0)
 
 

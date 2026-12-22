@@ -12,7 +12,7 @@ generator: stat-theory-skills /lit-cache verify MVP protocol, addresses Codex ro
 
 # `/lit-cache verify` MVP Protocol
 
-Workflow specification for promoting inbox proposals to canonical `source_checked` cache entries. This is the MVP version: it handles only the `unverified_extract → source_checked` transition. The `source_checked → independently_checked` upgrade (which requires a Codex MCP call) and the `independently_checked → human_signed` transition (which requires explicit human attestation) are deferred to follow-up.
+Workflow specification for promoting inbox proposals to canonical `source_checked` cache entries. This is the MVP version: it handles only the `unverified_extract → source_checked` transition. The next one has no command yet and is done by hand ("The Independent Check" below); `human_signed` needs the attestation of `cache-verification-states.md`.
 
 This file is the missing enforcement point Codex round 3 V7 flagged: without `/lit-cache verify`, entries stay at `unverified_extract` and the strict verification gates in `cache-verification-states.md` block all downstream use.
 
@@ -43,11 +43,10 @@ The assistant follows the workflow in the next section.
 ### Step 1: List inbox entries in promotion order
 
 ```bash
-python ~/.claude/skills/stat-shared-references/scripts/cache_queue_lint.py \
-  --list-queue [--lock papers/<project>/cited_results.lock.md]
+python3 "$HOME/.claude/skills/stat-shared-references/scripts/cache_queue_lint.py" --list-queue --lock "papers/<project>/cited_results.lock.md"
 ```
 
-The `promotion_queue` in the output is ordered: current-project blockers first (inbox bibkeys matching below-floor lock rows, when `--lock` is given), then canonical-role entries (`role_in_literature` in {anchor, canonical_first, standard_tool, technique_source} — local cache metadata, never an external taxonomy; canonical entries recur across papers, so their verification cost amortizes), then age, oldest first. Process the queue in that order. `cache_queue_lint.py` lives in the writing repo (`stat-shared-references/scripts/`, cross-repo like `routing_lint.py`).
+The `promotion_queue` in the output is ordered: current-project blockers first (inbox bibkeys matching below-floor lock rows; without a project leave `--lock` out), then canonical-role entries (`role_in_literature` in {anchor, canonical_first, standard_tool, technique_source} — local cache metadata, never an external taxonomy; canonical entries recur across papers, so their verification cost amortizes), then age, oldest first. Process the queue in that order. `cache_queue_lint.py` lives in the writing repo (`stat-shared-references/scripts/`, cross-repo like `routing_lint.py`).
 
 For each entry, read the manifest header to identify `paper_id`, `source_url`, `source_version`, `source_hash`, `quote_blocks`, and `applicability_contract`.
 
@@ -62,7 +61,7 @@ If the fetch fails (paywall, dead URL, network error), record the failure and sk
 Compute the SHA-256 of the fetched source bytes:
 
 ```bash
-sha256sum <fetched_file>
+shasum -a 256 "<fetched file>"
 ```
 
 Compare to the inbox entry's `source_hash` field.
@@ -147,13 +146,22 @@ At the end of the verify pass, print:
     ...
 ```
 
+## The Independent Check (by hand)
+
+Load-bearing, benchmark and comparative rows need `independently_checked`, which `/lit-cache verify` does not give. For one entry:
+
+1. Give the source at the recorded version, with the locators but without the extract, to an independent reader: a fresh Codex thread at `medium`, or a person who has not seen the entry. Ask for the statement, its assumptions, and the applicability contract.
+2. Compare the answer with the entry on these three points. Settle a difference in the source itself; until then the entry stays at `source_checked`.
+3. On agreement set `verification_status: independently_checked` and append the date, the reader, `action: independent_check` and what was compared to `verification_log`.
+4. In every project that relies on it, append a row with the new level to `cited_results.lock.md` (`cited-results-lock-protocol.md`, Update Discipline). The gate reads the manifest, not the cache.
+
 ## What This MVP Does NOT Do
 
 The deferred items (Codex round 3 noted these are acceptable as follow-up):
 
-- **`/lit-cache audit`** — promotion from `source_checked` to `independently_checked` via a Codex MCP call at `medium`. This requires fresh-thread invocation per `stat-shared-references/codex-protocol.md` "Per-Repair Fresh Thread" pattern adapted to cache audit. Workflow: spin up a fresh Codex thread per entry, pass the entry's verbatim quotes + the source URL + the applicability contract, ask Codex to independently extract and compare, record discrepancies, promote on agreement. Deferred because the MVP source-hash check covers the most common hallucination class (the writing skill claimed verbatim it did not actually read); the deeper independent-reading check is valuable but adds Codex token cost that the user pays per upgrade.
+- **`/lit-cache audit`** — a command for the independent check above, with one fresh Codex thread per entry (`stat-shared-references/codex-protocol.md`, "Per-Repair Fresh Thread"). Deferred because the MVP source-hash check covers the most common hallucination class (the writing skill claimed verbatim it did not actually read), and each check costs Codex tokens that the user decides on.
 - **`human_signed` workflow** — explicit human attestation. The user can manually edit the `verification_log` and `verification_status` field at any time; no skill automation is needed. Document in the entry itself who signed off and when.
-- **Automatic staleness re-check** — when a cached `source_version` (e.g., `arxiv:0803.4067v2`) is superseded by `v3` upstream. The MVP does not poll for new versions; it only verifies the version already recorded. A staleness check could be added as `/lit-cache verify --check-versions`.
+- **Automatic staleness re-check** — when a cached `source_version` (e.g., `arxiv:0803.1909v1`) is superseded by a `v2` upstream. The MVP does not poll for new versions; it only verifies the version already recorded. A staleness check could be added as `/lit-cache verify --check-versions`.
 - **Bulk re-extraction** — when many entries fail at Step 4, the MVP does not automatically re-fetch and re-attempt. The user must address each `held` entry individually (typically by re-running the originating skill's literature step against the held bibkey).
 - **Cross-project reverse index updates** — when an entry is promoted or held, the MVP does not scan known projects' `cited_results.lock.md` files for affected citations. The reverse index is computed on demand (see `cache-verification-states.md` "Reverse Index Generation").
 

@@ -173,7 +173,8 @@ class ClosureContainmentTests(ClosureBase):
         outside = self.tmp / "elsewhere"
         outside.mkdir()
         (outside / "evil.sty").write_bytes(b"\\newcommand{\\E}{pwn}\n")
-        self.TEX = PAPER.replace(r"\usepackage{amsmath,mymacros}", r"\usepackage{../elsewhere/evil}")
+        self.TEX = PAPER.replace(r"\usepackage{amsmath,mymacros}",
+                                 r"\usepackage{../elsewhere/evil}\newtheorem{mylem}{Lemma}")
         self.paper.write_bytes(self.TEX.encode("utf-8"))
         res = self.frozen()
         self.assertNotIn("evil.sty", {Path(f["path"]).name for f in self.manifest()["source_files"]})
@@ -189,7 +190,8 @@ class ClosureContainmentTests(ClosureBase):
         if r.returncode != 0:
             self.skipTest("cannot create a junction here")
         try:
-            self.TEX = PAPER.replace(r"\usepackage{amsmath,mymacros}", r"\usepackage{sub/jpkg}")
+            self.TEX = PAPER.replace(r"\usepackage{amsmath,mymacros}",
+                                     r"\usepackage{sub/jpkg}\newtheorem{mylem}{Lemma}")
             self.paper.write_bytes(self.TEX.encode("utf-8"))
             res = self.frozen()
             self.assertNotIn("jpkg.sty", {Path(f["path"]).name for f in self.manifest()["source_files"]})

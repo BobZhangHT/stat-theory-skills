@@ -18,8 +18,8 @@ from .store import Workspace
 
 EPILOG = """exit codes: 0 ok | 1 finding/gate failed | 2 usage/schema error | 3 workspace stale | 4 lock busy |
 5 waiting on external reviewer/user.
-LLM output goes ONLY to <workspace>\\audit\\inbox\\ (use `capture`); authority files are written only by this CLI.
-Run as: uv run python <skills>\\stat-shared-references\\scripts\\proofaudit_cli.py <subcommand> --workspace ABS ..."""
+LLM output goes ONLY to <workspace>/audit/inbox/ (use `capture`); authority files are written only by this CLI.
+Run as: uv run python <skills>/stat-shared-references/scripts/proofaudit_cli.py <subcommand> --workspace ABS ..."""
 
 
 DEFAULT_HELP = {
@@ -70,6 +70,10 @@ def build_parser():
     s.add_argument("--main", required=True, metavar="ABS", help="absolute path of the main .tex file")
     s.add_argument("--supplement", metavar="ABS", help="absolute path of the supplement .tex (optional)")
     s.add_argument("--supplement-mode", default="none", help="none | separate-self-contained | linked-appendix")
+    s.add_argument("--main-aux", metavar="ABS",
+                   help="absolute path of the .aux of the compiled main file, when it is not next to the source: a "
+                        "proof titled with a printed number (`Proof of Theorem 3`) is attributed through it")
+    s.add_argument("--supplement-aux", metavar="ABS", help="the same for the supplement")
     s.add_argument("--assurance", default="draft",
                    help="draft | submission. The DEFAULT is draft (no submission-grade gates); pass "
                         "`--assurance submission` explicitly to demand a fact-checked report, self-attested-trace-"
@@ -85,7 +89,8 @@ def build_parser():
                    help="assurance=submission needs --anchor (or PROOFAUDIT_ANCHOR) and records anchor_required; "
                         "this flag explicitly accepts running WITHOUT one: run.json gets anchor_waived=true and "
                         "FINAL_MANIFEST/export state 'no external anchor; detects accidental/naive edits only'")
-    s.add_argument("--reference-mode", default="single-file", help="recorded in RESULTS.json (single-file | two-file)")
+    s.add_argument("--reference-mode", help="recorded in RESULTS.json (single-file | two-file); by default two-file when "
+                   "--supplement-mode is separate-self-contained")
     s.add_argument("--executor-model", default="claude-sonnet-5-5", help="executor model id exported to PROOF_AUDIT.json")
     s.add_argument("--audit-id", help="override the generated audit id (PA-YYYYMMDD-001)")
 
@@ -113,6 +118,12 @@ def build_parser():
     s.add_argument("--main-label", action="append", metavar="LABEL",
                    help="register an explicit main (headline) result by its label, repeatable (must name an "
                         "auditable unit in the sources, otherwise freeze is refused)")
+    s.add_argument("--proof-at", action="append", metavar="KEY=PLACE",
+                   help="say where the proof of a result is, for one the index leaves without a proof or credits "
+                        "wrongly; repeatable. KEY is a label or a unit id; PLACE is PATH:FIRST-LAST (absolute path, "
+                        "line numbers; give KEY several times for a proof in several parts), none (the sources hold "
+                        "no proof of it) or auto (drop the recorded place). The place is kept across freezes and "
+                        "found again by its text")
 
     s = add("capture", "store raw LLM JSON from stdin (or --input-file) into audit/inbox/ (non-authoritative)")
     s.add_argument("--kind", required=True, help="label used in the inbox file name")
@@ -122,7 +133,7 @@ def build_parser():
     s = add("record", "validate an inbox file and write the authority object (CLI allocates IDs, computes severity)")
     s.add_argument("--kind", required=True,
                    help="issue | issue-state | input | input-state | input-check | statement-gate | edge | "
-                        "mechanical-finding | local-check | theory-route | theory-probes")
+                        "mechanical-finding | local-check | prose-change | theory-route | theory-probes")
     s.add_argument("--input", required=True, metavar="ABS", help="absolute path of a file under audit/inbox/")
 
     s = add("advance", "request a legal state transition (CHECKING, CHECKED, UNFINISHED, STATEMENT_FROZEN, STALE; GATE_PASSED only from STALE as a gate carry-over)")
@@ -439,7 +450,8 @@ def run(args):
         out = freeze.init_workspace(ws, args.main, args.supplement, args.supplement_mode, args.assurance,
                                     args.reference_mode, args.executor_model, args.audit_id,
                                     anchor_required=anchor_required, anchor_waived=anchor_waived,
-                                    main_labels=args.main_label)
+                                    main_labels=args.main_label, main_aux=args.main_aux,
+                                    supplement_aux=args.supplement_aux)
         return out, 0
     if c == "set-assurance":
         return core.set_assurance(ws, args.to, args.accept_no_anchor), 0
@@ -456,7 +468,7 @@ def run(args):
         if args.strict_crosscheck and args.no_strict_crosscheck:
             raise UsageError("--strict-crosscheck and --no-strict-crosscheck contradict each other")
         out = freeze.freeze(ws, args.new_revision, args.allow_ambiguous, args.strict_crosscheck,
-                            args.no_strict_crosscheck)
+                            args.no_strict_crosscheck, proof_at=args.proof_at or ())
         if args.main_label or (ws.read_json("run") or {}).get("main_labels"):
             m = core.apply_main_labels(ws, args.main_label)
             out.update({"main_labels": m["main_labels"], "main_result_ids": m["main_result_ids"],

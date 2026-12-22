@@ -3,14 +3,15 @@ import json
 from pathlib import Path
 
 from . import claims as claimlib
-from . import localcheck, safepaths, schemas
+from . import localcheck, prose, safepaths, schemas
 from .codec import canonical_sha256, parse_json_strict, read_source, sha256_bytes, to_bytes
 from .errors import GateError, SchemaError, StaleError, UsageError
 from .freeze import check_fresh
 from .registry import ENUMS
-from .state import (blocking_calls, check_transition, compute_summary, derive_global_verdict,
-                    derive_result_verdict, input_receipt_ok, is_open, request_seq)
+from .state import (VERDICT_RANK, blocking_calls, check_transition, compute_summary, derive_global_verdict,
+                    derive_result_verdict, input_receipt_ok, is_hi, is_open, names_cycle, request_seq, verdict_drift)
 from .store import atomic_write_bytes, now_iso
+from .tex_index import open_cycles, unit_files
 
 LEGACY = ENUMS["legacy_severity_export"]
 
@@ -48,7 +49,7 @@ def finalize_result(ws, unit_id, as_unfinished=False, allow_pending_deps=False):
         if lc_problems:
             raise GateError("the local proof check does not hold: %s" % "; ".join(lc_problems), unmet=lc_problems)
         chk = ws.read_json("local_check", unit_id=unit_id)
-        res["local_check_status"] = chk["verification_status"]
+        res.update(localcheck.result_fields(chk))
         gate_call = tx.calls["calls"].get(st["gate"].get("review_call_id") or "")
         res["gate_trace_bound"] = bool(gate_call and gate_call.get("trace_status") == "SELF_ATTESTED_TRACE_BOUND"
                                        and st["gate"]["status"] == "PASSED")
@@ -69,7 +70,19 @@ def finalize_result(ws, unit_id, as_unfinished=False, allow_pending_deps=False):
         if pend and not allow_pending_deps:
             raise GateError("dependencies not finalized: %s (finalize them first, or --allow-pending-deps which "
                             "can only yield AUDIT_PASS_CONDITIONAL)" % pend, pending=pend)
-        verdict, reasons = derive_result_verdict(unit_id, tx.results, tx.issues, tx.inputs, tx.calls, assurance)
+        rings = open_cycles(tx.doc("graph"), tx.doc("semantic_edges"))
+        verdict, reasons = derive_result_verdict(unit_id, tx.results, tx.issues, tx.inputs, tx.calls, assurance,
+                                                 cycles=rings)
+        ring = next((r for r in reasons if r.startswith("unresolved_proof_cycle")), None)
+        if ring:
+            units = ring.split(":", 1)[1]
+            old = [i["issue_id"] for i in tx.issues["issues"] if i["state"] == "WAIVED" and names_cycle(i, units.split(","))]
+            raise GateError("the proofs of %s rest on one another. For a citation that only names the other result (or "
+                            "its conditions or notation) record it: record --kind edge {from, to, type: mention_only, "
+                            "note}. If the argument is circular, record the issue (category CIRCULAR_DEPENDENCY, "
+                            "affected_claim_ids: all of them)%s" % (units, "; the waiver of %s was given for an earlier "
+                            "form of these proofs: reopen it (issue-state SUSPECT) for a new decision" % ", ".join(old)
+                            if old else ""), cycle=units.split(","))
         if pend and verdict == "AUDIT_PASS":
             verdict, reasons = "AUDIT_PASS_CONDITIONAL", ["dependency_pending:" + d for d in pend]
         to_state = "FINALIZED" if verdict != "UNFINISHED" else "UNFINISHED"
@@ -96,9 +109,22 @@ def _md_table(headers, rows):
     return "\n".join(out)
 
 
+def waived_hi(issues):
+    """S0/S1 issues the author signed away: the verdicts pass over them, so every summary has to name them."""
+    return sorted(i["issue_id"] for i in issues["issues"] if i["state"] == "WAIVED" and is_hi(i))
+
+
+def prose_block(ws):
+    """Why the audit cannot be finalized while changed conditions of the running text await a decision."""
+    open_ = prose.pending(ws)
+    return ["conditions in the running text changed and nobody has said which results they affect: %s (record --kind "
+            "prose-change)" % ", ".join("%s %s:%d" % (c["change_id"], c["path"], c["line"]) for c in open_[:10])
+            ] if open_ else []
+
+
 def build_report_data(results, issues, inputs, calls, manifest, run):
     summary = compute_summary(results)
-    res_rows = []
+    res_rows, special = [], {}
     for uid, r in sorted(results["results"].items()):
         if not r["auditable"] or r["workflow_state"] == "SUPERSEDED":
             continue
@@ -106,6 +132,12 @@ def build_report_data(results, issues, inputs, calls, manifest, run):
         res_rows.append({"unit_id": uid, "label": r["label"], "kind": r["kind"], "revision": r.get("revision", 1),
                          "state": r["workflow_state"], "verdict": r.get("verdict"), "open_issue_ids": open_ids,
                          "input_ids": r["input_ids"]})
+        for name, how in (("sketches_closed_by_the_audit", "SKETCH_CLOSED"), ("sketches_open", "SKETCH_OPEN"),
+                          ("without_a_proof", "NO_PROOF")):
+            if r.get("sketch_class") == how:
+                special.setdefault(name, []).append(uid)
+        if r.get("local_check_status") in (None, "", "NOT_CHECKED"):
+            special.setdefault("not_checked", []).append(uid)
     iss_rows = [{"issue_id": i["issue_id"], "unit_id": i["unit_id"], "severity": i["severity"],
                  "legacy_severity": LEGACY[i["severity"]], "category": i["category"], "state": i["state"],
                  "disposition": i["disposition"], "summary": i["summary"]} for i in issues["issues"]]
@@ -128,13 +160,23 @@ def build_report_data(results, issues, inputs, calls, manifest, run):
               "review_calls": {s: sum(1 for c in calls["calls"].values() if c["state"] == s
                                       and c["role"] != "report-factcheck")
                                for s in ENUMS["review_call_state"]}}
+    waived = waived_hi(issues)
+    if waived:
+        counts["s0_s1_waived_by_author"] = waived
+    # what the paper leaves out, and what the audit did not reach: written only where there is something to name
+    counts.update(special)
+    told = [("sketches_closed_by_the_audit", "Printed as a sketch, completed in the audit"),
+            ("sketches_open", "Printed as a sketch, parts still open"), ("without_a_proof", "Printed without a proof"),
+            ("not_checked", "Proof not checked")]
     blocks = {
         "counts": _marker("counts", "\n".join(
             ["- Results audited: %d (finalized %d)" % (summary["total"], summary["finalized"]),
              "- AUDIT_PASS (non-formal): %d" % summary["audit_pass"],
              "- AUDIT_PASS_CONDITIONAL (non-formal): %d" % summary["conditional"],
              "- ISSUE_RECORDED: %d" % summary["issue_recorded"], "- UNFINISHED: %d" % summary["unfinished"],
-             "- Open issues: %d of %d" % (counts["open_issues"], counts["issues_total"])])),
+             "- Open issues: %d of %d" % (counts["open_issues"], counts["issues_total"])]
+            + (["- S0/S1 issues waived by the author, not resolved: %s" % ", ".join(waived)] if waived else [])
+            + ["- %s: %s" % (words, ", ".join(special[name])) for name, words in told if name in special])),
         "results_table": _marker("results_table", _md_table(
             ["Unit", "Label", "Kind", "State", "Verdict", "Open issues"],
             [[r["unit_id"], r["label"], r["kind"], r["state"], (r["verdict"] or "-"),
@@ -330,7 +372,7 @@ def _factcheck_problems(ws, fc, require_trace):
 def submission_gates(ws, results, issues, inputs, calls, run):
     """Every check a submission-grade PASS needs. Returns the list of unmet gates (empty = all satisfied)."""
     from . import core
-    from .findings import evidence_gate
+    from .findings import evidence_gate, files_unread
     from .reviews import undisposed_findings
     unmet = []
     blk = blocking_calls(calls)
@@ -375,6 +417,11 @@ def submission_gates(ws, results, issues, inputs, calls, run):
         elif not any(c.get("prompt_independence") == "VERIFIED" for c in ur):
             unmet.append("%s: no unit-review whose prompt independence is VERIFIED (fixed template + mandatory "
                          "paths)" % u)
+        else:
+            lacks = [files_unread(ws, unit_files(graph, u), c) for c in ur if c.get("prompt_independence") == "VERIFIED"]
+            if all(lacks):
+                unmet.append("%s: no such unit-review was given every file of its statement and proof (missing %s)"
+                             % (u, min(lacks, key=len)))
         und = undisposed_findings(calls, issues, u)
         if und:
             unmet.append("%s: reviewer finding(s) without disposition: %s" % (u, und))
@@ -410,8 +457,8 @@ def submission_gates(ws, results, issues, inputs, calls, run):
     for inp in inputs["inputs"]:
         vs = inp["verification_status"]
         if vs in ("INDEPENDENTLY_CHECKED", "EXACT_STATEMENT_CHECKED") and not input_receipt_ok(inp, calls, vs):
-            unmet.append("%s: %s without a valid input-check receipt (input-review bound to consumer unit, input "
-                         "id and current statement hash)" % (inp["input_id"], vs))
+            unmet.append("%s: %s without a valid input-check receipt (input-review bound to consumer unit, input id and "
+                         "current statement hash, and no later review that rejects the input)" % (inp["input_id"], vs))
         if inp["provenance"] == "PAPER_CITATION" and vs not in ENUMS["paper_citation_max_verification"]:
             unmet.append("%s: PAPER_CITATION above LOCAL_EXCERPT_ONLY (no quote-record exists)" % inp["input_id"])
     fc = ws.read_json("report_factcheck")
@@ -434,6 +481,7 @@ def submission_gates(ws, results, issues, inputs, calls, run):
         unmet.append("no anchor policy: the run has neither anchor_required (with a current external anchor) nor "
                      "anchor_waived (--accept-no-anchor); use `set-assurance --to submission (--anchor ABS | "
                      "--accept-no-anchor)`")
+    unmet += prose_block(ws)
     val = core.validate(ws, "all")
     if not val["ok"]:
         unmet.append("validate failed: %s" % val["errors"][:5])
@@ -442,6 +490,8 @@ def submission_gates(ws, results, issues, inputs, calls, run):
 
 def finalize_audit(ws, assurance=None):
     ws.require_initialized()
+    if ws.read_json("frozen_manifest") is None:
+        raise GateError("nothing is frozen, so nothing has been audited: run freeze first")
     check_fresh(ws)
     if assurance is not None and assurance not in ENUMS["assurance"]:
         raise UsageError("--assurance must be one of %s" % ENUMS["assurance"])
@@ -466,6 +516,19 @@ def finalize_audit(ws, assurance=None):
         notfin = [u for u, r in live.items() if r["workflow_state"] != "FINALIZED"]
         if notfin:
             raise GateError("results not finalized: %s" % notfin, unfinalized=notfin)
+        unmet = prose_block(ws)
+        from .reviews import undisposed_findings
+        for u in sorted(live):              # a reply can add a finding after finalize-result
+            und = undisposed_findings(tx.calls, tx.issues, u)
+            if und:
+                unmet.append("%s: reviewer finding(s) %s have no disposition (record each with finding_refs)" % (u, und))
+        for u, had, now, why in verdict_drift(results, tx.issues, tx.inputs, tx.calls, run.get("assurance"),
+                                              open_cycles(tx.doc("graph"), tx.doc("semantic_edges"))):
+            if VERDICT_RANK[now] < VERDICT_RANK[had]:
+                unmet.append("%s: finalized as %s, but the records now give %s (%s): advance --to STALE and audit it "
+                             "again" % (u, had, now, "; ".join(why)))
+        if unmet:
+            raise GateError("finalize-audit refused: %s" % "; ".join(unmet), unmet_gates=unmet)
         cand, fc = ws.p("report_candidate"), ws.read_json("report_factcheck")
         report_info = None
         if cand.exists() or run.get("assurance") == "submission" and live:
@@ -520,7 +583,7 @@ def _results_digest(live):
 def final_manifest_problems(ws, results, issues, inputs, calls, run):
     """Why FINAL_MANIFEST.json cannot back an export of the CURRENT state (empty list = it can). The manifest must
     exist, the run must be FINALIZED at the assurance the run demands, and issues/inputs/results/calls/candidate/
-    fact-check/source set must be exactly what finalize-audit saw; only `export` events may follow it."""
+    fact-check/source set must be exactly what finalize-audit saw; only `export` and `snapshot` events may follow it."""
     fm = ws.read_json("final_manifest")
     if fm is None:
         return ["no FINAL_MANIFEST.json: run finalize-audit first"]
@@ -556,7 +619,8 @@ def final_manifest_problems(ws, results, issues, inputs, calls, run):
             errs.append("FINAL_REPORT.md missing or different from the fact-checked candidate")
     elif cand.exists():
         errs.append("a candidate report exists that finalize-audit did not cover")
-    later = [e for e in ws.read_events() if e["seq"] > int(fm.get("event_head", 0)) and e.get("action") != "export"]
+    later = [e for e in ws.read_events() if e["seq"] > int(fm.get("event_head", 0))
+             and e.get("action") not in ("export", "snapshot")]
     if later:
         errs.append("state changed after finalize-audit (event %s %s): re-run finalize-audit" % (
             later[0]["seq"], later[0].get("action")))
@@ -609,13 +673,14 @@ def export_proof_audit(ws, output=None, audit_skill="proof-checker"):
     for name in ("issues", "inputs", "review_calls"):  # RESULTS excluded: export itself bumps event_head
         if ws.p(name).exists():
             hashes[ws.rel(name)] = sha256_bytes(ws.p(name).read_bytes())
-    summary = compute_summary(results)
+    summary, waived = compute_summary(results), waived_hi(issues)
     reason_text = {
         "no_theorem_like_results": "No theorem-like results found; nothing to audit.",
         "review_timeout_or_error": "A reviewer call timed out or errored; verdict-bearing gate is blocked.",
         "review_pending": "A reviewer call is still pending.",
         "unfinished_results": "Some results are not finalized.",
-        "open_s0_s1": "Open or confirmed S0/S1 issue(s) or ISSUE_RECORDED result(s).",
+        "open_s0_s1": "Open or confirmed S0/S1 issue(s).",
+        "issue_recorded": "ISSUE_RECORDED result(s): a gap, a proof cycle or a refuted input that nobody accepted.",
         "conditional_inputs": "Some results pass only conditionally on load-bearing inputs not fully checked "
                               "(exported as WARN).",
         "open_s2_s3": "Only S2/S3 issues remain open.",
@@ -624,8 +689,10 @@ def export_proof_audit(ws, output=None, audit_skill="proof-checker"):
     doc = {
         "audit_skill": audit_skill, "verdict": verdict, "reason_code": reason,
         "summary": "%s %d result(s): %d AUDIT_PASS, %d conditional, %d issue-recorded, %d unfinished; "
-                   "non-formal audit." % (reason_text, summary["total"], summary["audit_pass"],
-                                          summary["conditional"], summary["issue_recorded"], summary["unfinished"]),
+                   "non-formal audit.%s" % (reason_text, summary["total"], summary["audit_pass"],
+                                            summary["conditional"], summary["issue_recorded"], summary["unfinished"],
+                                            " The author waived %d S0/S1 issue(s) that are not resolved: %s."
+                                            % (len(waived), ", ".join(waived)) if waived else ""),
         "audited_input_hashes": hashes,
         "trace_path": "audit/state/reviews/" if unit_reviews or accepted_calls else "audit/state/",
         "thread_id": cited["thread_id"] if cited else None,
@@ -645,7 +712,8 @@ def export_proof_audit(ws, output=None, audit_skill="proof-checker"):
                         if r["auditable"] and r["workflow_state"] != "SUPERSEDED"],
             "issues": [{"issue_id": i["issue_id"], "unit_id": i["unit_id"], "severity": i["severity"],
                         "legacy_severity": LEGACY[i["severity"]], "category": i["category"], "state": i["state"],
-                        "summary": i["summary"]} for i in issues["issues"]],
+                        "disposition": i["disposition"], "summary": i["summary"]} for i in issues["issues"]],
+            "s0_s1_waived_by_author": waived,
             "conditional_results": [u for u, r in results["results"].items()
                                     if r.get("verdict") == "AUDIT_PASS_CONDITIONAL"],
             "warn_reason": "conditional_inputs" if reason == "conditional_inputs" else None,

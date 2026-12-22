@@ -1,5 +1,141 @@
 # Changelog
 
+## v1.20.0 — Fewer false passes in the audits; simulation rules and mathematics corrected
+
+**Trigger:** a review of both skill repositories against 29 papers accepted in 2026. The audit tools were run on their
+sources, and small papers with a planted defect were taken through the whole audit to see which of them passed. This
+entry covers the changes in stat-writing-skills as well.
+
+**Proof audit (proofaudit 2.2.0).**
+- **Which text proves which result.** The scripts of both repositories now read theorem declarations, restatable
+  statements, proof titles, references and printed numbers through one file, `tex_theorems.py`. `proof_attribution.py`
+  credits a proof on stated evidence, in this order: its title names the result (`\ref`, or a printed number through a
+  current `.aux`); it follows the statement; it stands under a "Proof of ..." heading; the result is the only one it
+  can belong to. With several candidates no result is credited, and a repeated statement shares the proof only when it
+  reads as the original, a condition in its title included ("[Under Assumption 1]" is not "[Under Assumption 2]").
+  Environments declared in the supplement, an input file or a local class or style file count. On the 29 papers 350 of
+  463 results, and 110 of 148 theorems, have an attached proof; the others are listed for a person to place (`freeze
+  --proof-at KEY=PATH:FIRST-LAST`). A place is void when a title or heading gives the text to another result; a text
+  that proves two results is recorded for both in one command.
+- **What is no proof.** Text that LaTeX does not print (`\iffalse`, the `comment` environment, a switch set to false,
+  anything after `\end{document}`), and a proof without an argument ("Proof omitted for reasons of space", "See
+  Appendix B"). A text headed as a sketch or an outline counts as a sketch, wherever it stands. What counts for a
+  switch is its last plain setting in the preamble, or false if there is none. Where the text, a group, a definition or
+  another file sets it to something else, both branches are read and the warning `conditional_unsettled` names it.
+- **What stops the freeze:** a theorem environment of a kind the index does not know, a statement whose text stands in
+  another file, an `\input` file that is missing, and a file loaded by a command the index does not follow, the
+  paper's own commands included. A file that `\includeonly` leaves out is not printed, so it is not read, and a
+  warning names it.
+- **What `freeze` could not settle is listed and has to be answered**: `unproved`, `ambiguous_proofs`,
+  `self_citations`, `proof_cycles` (`cycle_citations` gives the line of each citation) and, after a refreeze,
+  `prose_changes` (a condition in running text such as "Throughout, the errors are independent", which is in no
+  statement hash, changed, moved, or now stands in a section with other results, where "this section" in a subsection
+  may mean the section above it; `record --kind prose-change`). A citation of the own result counts through any label
+  of its statement, its printed number or "by this theorem", and a range of two references cites what lies between
+  them. Numbers typed by hand that no `.aux` explains are listed as a warning.
+- **Two files that cite each other.** Labels imported with the `xr` package, with or without a prefix, and labels and
+  references made by the paper's own commands are read, also where one command calls another or holds the label itself
+  (`\newcommand{\mainthm}{Theorem~\ref{a}}`). `index` prints the reference mode it finds and `init` uses it. New
+  warnings: `cross_file_ref_leak` (a reference into the other file that prints "??") and `reference_command_unread` (a
+  command the index could not follow, so citations may be missing).
+- **Verdicts.** No proof, an open sketch, a recorded gap or a circular proof ends as `ISSUE_RECORDED`, whatever
+  becomes of the unit's other issues. Every `GAP` step names the issue that states it; only the author's waiver of
+  these very issues makes the result conditional. A sketch that the check completes (`sketch_closure`) passes
+  conditionally. A result without a proof passes only when a checked input carries its own statement. An open proof
+  cycle blocks finalization until every citation in it is settled (`record --kind edge`, `mention_only`) or one issue
+  names all its results; a waiver holds for that cycle with those proofs. A definition that becomes a lemma is audited
+  as a lemma. Stored verdicts and undisposed findings are checked again at `finalize-audit`, at every assurance level.
+- **Reviews.** A finding is recorded at least at the weight the reviewer gave it; only the reviewer's own answer
+  lowers it. Findings of an input review need a disposition too, and a later review that does not validate the input
+  cancels its receipt. A reply with text around its JSON object, or with values of the wrong type, is malformed. The
+  review receives every file that holds the statement or its proof, the supplement included. `resume` names the
+  findings that are still open.
+- **Report and export.** Both name S0/S1 issues that the author waived (`details.s0_s1_waived_by_author`); the counts
+  block of the report names sketches, results printed without a proof and proofs that were not checked, and the export
+  gives the reason `issue_recorded` where a result ends with a recorded issue. The documented route of the report now
+  works as written: the generated `skeleton`, then the narrative, in a Markdown file under `audit/inbox/` that
+  `report-record` stores. An audit that is frozen again after its report can be finalized again, a `snapshot` leaves
+  the export valid, and `finalize-audit` refuses an audit that was never frozen. Generated views and quote receipts
+  that no command writes are no longer promised.
+- `proof_index.py` 1.3.0; `proof_gap_scan.py` 1.4.0 (`proof_missing`: a finished status without a proof, or with an
+  empty one); `theory_polish_check.py` 1.5.0 (`source_not_read`: a file or a switch the comparison could not follow).
+
+**Simulation.** `theory-simulation` Step 1C has one design per kind of claim, in the new
+`rate-verification-designs.md`. The earlier example held $s\log d/n$ fixed, and on such a grid every power of the rate
+predicts a constant error. The rate now has to fall, each quantity in it varies in its own arm, and the grid is
+compared with rival rates before it is run. The fit uses the rate of the quantity that is measured. An exact rate is
+judged by how far the normalized loss varies, within a factor fixed in advance, and the slope is a diagnostic; an
+upper bound by growth, and not by a two-sided slope; $O_P$ claims by quantiles and not by the RMSE. Where a line does
+not fit, the largest rise from an earlier to a later cell decides about growth. Agreement is decided by the whole
+interval, never by whether it covers 0. Also corrected: the size of a test at a composite null, weights on the log
+scale, bias-eliminated coverage, the jackknife for quantiles, quantiles with an atom at zero, the size of B for rare
+events and for exceedance limits, random streams that survive a larger B, agreement of reruns, and what a failure
+outside an assumption shows.
+
+**Term-level checker** (`bound_terms_check.py` 2.1.0). It tests the inequality of every explicit term at every cell,
+stops a bound with an implicit constant at level T, and accepts an upper term that shrinks faster than its bound.
+Growth below a stated bound is reported without being called a violation, arm by arm where one line does not fit. A
+simulated right-hand side, terms simulated on the same replicates and probability bounds have their own inputs.
+Tightness needs simultaneous limits. When every term is exact, the stated right-hand side itself is tested, and an RHS
+column that differs from it beyond Monte Carlo error fails. An attained term is held to its stated value without a
+tolerance, at every cell and in the mean of all cells. A bound on a probability that has several terms stops at level
+E. An expectation bound keeps level TL when a check of exceedances stands beside it. An unknown key, a wrong type or a
+repeated column name is an error (exit code 2); the tolerance of `reconcile` is for rounding (at most 1e-3).
+
+**Reported statistics** (`stat_consistency.py`). GRIM and GRIMMER are exact for integer scores, p-values are compared
+within the printed rounding only, and Holm, Hochberg, BH and BY are recomputed when the whole family is given. A Monte
+Carlo proportion must be a whole number of events among the replications, also where their number is inferred from the
+table. What cannot be settled gives REVIEW, for example a pair that is wrong only if zeros at the end of the numbers
+were dropped.
+
+**Submission audit** (`latex_audit.py` 1.7.0). A pass stands only for what was measured: type size and spacing are
+judged on every page but the first and the one with the abstract, which the report asks you to look at, a PDF, log or
+`.aux` older than a file of the paper is not used, errors in the last run of either file fail, and the output lists
+what was not checked. Inputs, `\graphicspath`, labels and macros are followed as LaTeX does. Each compilation and each
+multibib list has its own reference list, and no other `.bib` stands in for an absent one. biblatex is read, and
+required fields follow the BibTeX or biblatex manual. JASA's page limit depends on the paper type (`jasa`,
+`jasa-acs-short`, `jasa-review`); its abstract has a maximum only.
+
+**Venue facts** (`stat-venue-checklists.md`). Every entry of the submission table has one of five statuses, what was
+checked has a dated source, every supported venue has a row, the other files point to the table for the rules, and a
+test compares the audit profiles with it.
+
+**Mathematics and citations.** About forty conditions and references: the condition behind the ℓ₂ rate of the lasso,
+prior mass outside the sieve and the second-moment neighbourhood of posterior contraction, Fano's condition, two-point
+lower bounds, conditional variances in the martingale CLT, cube-root rates, Leibniz and Fubini, ultra-high dimension,
+exchangeable against independent data, positivity by design, which direction of a mismatch transfers and which needs a
+bridge, and journals, years and arXiv numbers of references used as examples.
+
+**Literature search.** `theory-design` 0.5B searches preprints as well, by topic, by claim and by author, and logs
+every query with its date. The arXiv query covers the last 24 months by date and is read to its last page; the claim
+and each close author have a query of their own. Canonical papers are searched over ten years. The novelty question of
+X2 repeats that search.
+
+**Citation lock.** The last row for a site, reference and purpose is the one in force; `replaces: <purpose>` retires a
+row whose claim was downgraded. The gate (`cache_queue_lint.py` 1.3.0) reads every row or fails, and
+`--require-signed` applies the sign-off floor of every purpose.
+
+**Commands.** Documented commands are one line, call `python3` or `uv run python`, quote the installed script path and
+every placeholder, and are accepted by the scripts' own parsers; links and paths resolve in the merged install
+(`tests/test_documents.py`). PowerShell was not tested. No file names a folder of one person's computer
+(`tests/test_no_personal_paths.py`), and tests no longer write into tracked files.
+
+**Upgrading.**
+- An audit begun with an earlier version: compile the paper, run `freeze --new-revision` and answer the lists above.
+  Earlier versions kept no conditions of the running text. Where the sources changed since the last freeze, that first
+  freeze therefore asks one question, whether such a condition changed; compare the two versions and record the answer
+  (`record --kind prose-change`). Results whose statement and proof are read as before keep their verdicts; the report
+  is made again. These need a new local check: a result that passed on a waived gap (name the issue in the `GAP`
+  step), a result whose recorded sketch class differs from what the index now finds, and an input whose last review
+  did not validate it. A waived proof cycle needs the author's waiver again.
+- A specification for `bound_terms_check.py`: an attained term now declares its dependence on every path variable
+  (`exponents`, `independent_of` or `form_only`).
+- A `cited_results.lock.md` without the ten columns of `citation-purpose-protocol.md` now fails; earlier versions gave
+  a warning or no message.
+
+**Tests:** `test_gapfix_20261221.py`, `test_index_20261221.py`, `test_tex_theorems.py`, `test_no_personal_paths.py`,
+`test_documents.py`.
+
 ## v1.19.0 — proofaudit: repair closure and convergence from a real post-repair audit
 
 **Trigger:** gaps found while running `proofcheck --post-repair` on a real paper (the gap fixes of

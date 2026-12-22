@@ -429,10 +429,15 @@ class LocalCheckTests(common.WS):
             self.fail("advance", "--unit-id", self.lem, "--to", "CHECKED")
 
     def test_gap_found_needs_a_recorded_issue(self):
-        self.local_check(self.lem, status="GAP_FOUND", steps=[
-            {"step_id": "S1", "claim": "c", "justification": "j", "status": "GAP"}])
-        self.fail("advance", "--unit-id", self.lem, "--to", "CHECKED")
-        self.ok("record", "--kind", "issue", "--input", self.inbox("i.json", issue_sub(self.lem, "COSMETIC")))
+        step = {"step_id": "S1", "claim": "c", "justification": "j", "status": "GAP"}
+        self.local_check(self.lem, status="GAP_FOUND", steps=[step])
+        self.assertIn("issue_id", self.fail("advance", "--unit-id", self.lem, "--to", "CHECKED")["error"])
+        for n, axis in enumerate(("COSMETIC", "UNCLEAR"), 1):               # a remark on layout states no gap
+            iid = self.ok("record", "--kind", "issue", "--input",
+                          self.inbox("i%d.json" % n, issue_sub(self.lem, axis)))["issue_id"]
+            self.local_check(self.lem, status="GAP_FOUND", steps=[dict(step, issue_id=iid)])
+            if axis == "COSMETIC":
+                self.assertIn("COSMETIC", self.fail("advance", "--unit-id", self.lem, "--to", "CHECKED")["error"])
         self.ok("advance", "--unit-id", self.lem, "--to", "CHECKED")
 
     def test_unlisted_input_forces_a_new_check(self):
@@ -838,7 +843,8 @@ class ReviewTests(common.WS):
 
     def test_every_finding_needs_a_disposition(self):
         self.to_checked()
-        cid = self.review("unit-review", self.lem, "FINDINGS", findings=[self.finding("one"), self.finding("two")])
+        cid = self.review("unit-review", self.lem, "FINDINGS", findings=[self.finding("one", "COSMETIC"),
+                                                                         self.finding("two", "COSMETIC")])
         out = self.fail("finalize-result", "--unit-id", self.lem)
         self.assertEqual(sorted(out["undisposed"]), [cid + "#1", cid + "#2"])
         # an issue that only names the call (old style) covers nothing

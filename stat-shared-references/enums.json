@@ -132,14 +132,15 @@
     "conj": "conjecture", "hyp": "hypothesis", "clm": "claim", "prp": "proposition", "fct": "fact",
     "thrm": "theorem", "defi": "definition", "defin": "definition", "assum": "assumption", "asmp": "assumption",
     "hypo": "hypothesis", "propty": "property", "rem": "remark", "rmk": "remark", "rema": "remark",
-    "ex": "example", "exa": "example", "exmp": "example", "exam": "example"
+    "ex": "example", "exa": "example", "exmp": "example", "exam": "example",
+    "observation": "claim", "obs": "claim", "result": "proposition", "axiom": "assumption"
   },
   "_env_aliases_doc": "SINGLE alias table (R2 #14): read by proofaudit/tex_index.py and proof_index_rules.py. alias -> canonical kind in inventory_kinds; canonical names themselves are implicit. Add aliases here only.",
   "env_alias_prefixes": ["theorem", "lemma", "proposition", "corollary", "conjecture", "definition", "assumption", "hypothesis", "remark", "thm", "lem"],
   "env_alias_prefix_remainder": "^(?:[A-Za-z]|\\d+|app|main|supp|bis|prime)?$",
   "dependency_edge_type": [
     "syntactic_ref", "semantic_dependency", "assumption_dependency", "definition_dependency",
-    "restatement_consumer", "hardcoded_reference", "proof_ref"
+    "restatement_consumer", "hardcoded_reference", "proof_ref", "mention_only"
   ],
   "assurance": ["draft", "submission"],
   "supplement_mode": ["none", "separate-self-contained", "linked-appendix"],
@@ -151,6 +152,7 @@
   "local_check_passing_status": ["VERIFIED", "CONDITIONALLY_VERIFIED"],
   "local_check_sketch_class": ["FULL_PROOF", "SKETCH_CLOSED", "SKETCH_OPEN", "NO_PROOF"],
   "local_check_step_status": ["OK", "CONDITIONAL", "GAP"],
+  "self_reference_use": ["MENTION", "HYPOTHESIS", "EARLIER_PART", "CIRCULAR"],
   "dropped_term_disposition": ["BOUNDED", "NEGLIGIBLE_PROVED", "OPEN"],
   "evidence_ref_types": ["review", "evidence", "quote"],
   "evidence_ref_types_available": ["review", "evidence"],
@@ -161,7 +163,7 @@
     "init", "set_run_options", "set_main_labels", "freeze", "advance", "invalidate", "snapshot", "diff_record", "convergence_verdict",
     "rebind_local_check", "rebind_local_check_proof", "local_check_rebind_failed", "repair_integrity",
     "record_issue", "record_issue_state", "record_input", "record_input_state", "record_input_check",
-    "record_statement_canonical", "record_edge", "record_mechanical_finding", "record_local_check", "record_theory_route", "record_theory_probes",
+    "record_statement_canonical", "record_edge", "record_prose_change", "record_mechanical_finding", "record_local_check", "record_theory_route", "record_theory_probes",
     "review_begin", "review_bind", "review_complete", "review_complete_error", "review_correct_response",
     "review_reply", "review_timeout",
     "evidence_record", "evidence_run", "evidence_validate", "issue_close", "issue_waive",

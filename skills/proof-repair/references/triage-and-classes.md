@@ -55,13 +55,15 @@ original S-level in its `Original severity` column.
 
 ### Expand-Sketch-to-Proof (SKETCH-ONLY / PARTIAL-SKETCH units)
 
-**Hard priority.** A unit flagged `SKETCH-ONLY` or `PARTIAL-SKETCH` by `/proofcheck` (audit field
-`Expansion status: REQUIRED`) is automatically P0 for repair scheduling, whatever its other severity (its
-frozen S-level is unchanged). The audit already finished with an honest "Outstanding sketches" line
-(final judgment capped at `Incomplete`); expansion happens here, on explicit request, and is re-audited
+**Hard priority.** A unit flagged `SKETCH-ONLY` or `PARTIAL-SKETCH` by `/proofcheck` (recorded as
+`SKETCH_OPEN` or `SKETCH_CLOSED`) is automatically P0 for repair scheduling, whatever its other severity (its
+frozen S-level is unchanged). The audit already finished and names the unit in its counts block (an open
+sketch caps the final judgment at `Incomplete`); expansion happens here, on explicit request, and is re-audited
 by `/proofcheck --post-repair`. A sketch is not a low-quality proof; it is
 the *absence of verification*. Other issues correct something that exists; here the proof
-must be created, and until it exists the theorem is unsupported.
+must be created, and until it exists the theorem is unsupported. Where the check already supplied the missing
+parts (`SKETCH_CLOSED`), its `sketch_closure` and the steps it names are the material of the package: the
+paper still has to print them.
 
 Extract the sketch's intended outline, then hand the claim plus that outline to
 `/proof-writer` (step 5B) for a complete proof (its termination rule refuses to return another

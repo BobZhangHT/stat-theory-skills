@@ -36,6 +36,8 @@ Finding tiers
              the counted theory region, or uncounted main text grew),
              relocation_suspected (an unlinked result reads like a restatement of a main
              result: a missing relocation or a variant), cut_use_unverified,
+             source_not_read (an input that is not found or is loaded in another way, or a switch
+             that the paper sets twice: what stands there was not compared),
              proof_title_unresolved (a supplement proof titled by a printed main-text number that
              cannot be settled, so it is credited to nobody), baseline_proof_uncertain (the same on
              the before side), fold_unverified, unrestated_unverified,
@@ -48,7 +50,8 @@ Finding tiers
              statement_no_display, extension_before_proofs, fold_candidate (one proof uses it),
              auxiliary_statement_early, main_proof_order
   INFO       theory_length, formal_result_count, folded, result_grew, unlabeled units, free-text Locations, orphan
-             proofs (attached to no result; never soften a proof_lost FAIL).
+             proofs (attached to no result; never soften a proof_lost FAIL), labels_imported (two files that import
+             each other's labels with the xr package are read as one label space).
 
 Main line: the main-text results, plus any appendix/supplement unit the main-text prose
 \\refs (or names by kind and printed number through the supplement .aux), and everything
@@ -77,7 +80,8 @@ Supplement modes: with --supplement-mode linked-appendix, main and supplement
 are indexed together and labels share one namespace. With
 separate-self-contained (default when a supplement is given), each file is
 indexed on its own and units are keyed "main:<label>" / "supplement:<label>";
-map keys use the same form (an unprefixed key means main).
+map keys use the same form (an unprefixed key means main). Two files that import each
+other's labels with the xr package are read as linked: \\ref reaches across them.
 
 POLISH_MAP.json: {"renames": {"old": "new"}, "relocations": {"main-key": "supplement-key"},
                   "replacements": {"lem:x": {"by": "label|citation|schema", "target": ...,
@@ -130,12 +134,13 @@ import difflib  # noqa: E402
 
 import proof_index as pi  # noqa: E402
 import proof_gap_scan_rules as gap_rules  # noqa: E402
+import tex_theorems as tt  # noqa: E402
 import theory_polish_check_rules as rules  # noqa: E402
 import theory_polish_scope as scope  # noqa: E402
 import theory_polish_structure as structure  # noqa: E402
 from theory_polish_structure import closure as _closure, key as _key, uses as _uses  # noqa: E402
 
-SCRIPT_VERSION = "1.4.0"
+SCRIPT_VERSION = "1.5.0"
 
 _HYP_LABEL_RE = re.compile(rules.HYPOTHESIS_LABEL_RE)
 _LEAD_RE = re.compile(rules.HYPOTHESIS_LEAD_RE)
@@ -198,6 +203,7 @@ class Side:
     occurrences: list = field(default_factory=list)       # (key or None, kind, zone, starred) of every active unit
     numbering: dict = field(default_factory=dict)         # role -> units, aux, stale, labels, dup (printed numbers)
     unresolved_titles: list = field(default_factory=list)  # (place, title, why) of unsettled textual titles
+    unread: list = field(default_factory=list)            # what the source reader could not follow or settle
 
     def zone_at(self, g: int, pos: int) -> str:
         d = self.docs[g]
@@ -215,32 +221,34 @@ def _strip_comments(text: str) -> str:
     return "\n".join(pi.strip_comment(line) for line in text.split("\n"))
 
 
-def _index_docs(paths_roles: list, separate: bool, numbering, textual=None) -> tuple:
+def _index_docs(paths_roles: list, separate: bool, numbering, textual=None, foreign=None) -> tuple:
     """`numbering(docs, units)` records what the printed numbers rest on. `textual(doc)` returns proof blocks to settle by their printed title; they
     are withheld from proof_index's attribution, which would guess."""
-    base = paths_roles[0][0].parent
+    base = paths_roles[0][0].resolve().parent
     docs = []
     for path, role in paths_roles:
         reader = pi.SourceReader(path.parent, base)
         docs.append(reader.build_doc(role, path))
-    for d in docs:
-        d.spans = pi.parse_spans(d.text)
+        docs[-1].unread = [f.message for f in reader.findings]
+    pi.plain_references(docs)
     findings: list = []
     registry = pi.build_registry(docs, findings, None)
+    for d in docs:
+        d.spans = pi.parse_spans(d.text, registry)
     recs = []
     for di, d in enumerate(docs):
-        recs += pi.index_units(d, di, registry, findings)
+        recs += pi.index_units(d, di, registry, findings, pi.unnumbered_envs(docs))
     known = set()
     for d in docs:
         known |= pi.all_labels(d.text)
-    numbering(docs, recs)
+    numbers = numbering(docs, recs)
     titled = []
     for di, d in enumerate(docs):
         here = textual(d) if textual else []
         titled += [(di, *x) for x in here]
         held = {x[0].start for x in here}
         d.spans = [sp for sp in d.spans if not (sp.name == "proof" and sp.start in held)]
-    proofs = pi.attribute_proofs(docs, recs, known, findings)
+    proofs = pi.attribute_proofs(docs, recs, known, findings, registry, numbers, foreign)
     return docs, recs, proofs, known, titled
 
 
@@ -253,17 +261,18 @@ def index_side(main: Path, supplement: Optional[Path], mode: str, main_aux: Opti
     side = Side(units={}, labels=set(), uncertain=set())
     aux_of = {"main": (main_aux, main), "supplement": (supplement_aux, supplement)}
 
-    def set_numbering(docs, recs) -> None:
+    def set_numbering(docs, recs) -> dict:
         for di, d in enumerate(docs):
             active = active_text(d.text)
             app = scope.appendix_pos(d.text) if d.role == "main" else None
             aux, tex = aux_of[d.role]
             mine = [m.group(1).strip() for m in pi._LABEL_RE.finditer(active)]
             side.numbering[d.role] = {
-                "units": [(r.kind, r.unit.label, r.span.name.endswith("*")) for r in recs if r.doc_idx == di
+                "units": [(r.kind, r.unit.label, r.unit.starred) for r in recs if r.doc_idx == di
                           and active[r.span.start] == d.text[r.span.start] and (app is None or r.span.start < app)],
                 "aux": scope.parse_aux(aux) if aux else {}, "stale": _older(aux, tex), "labels": set(mine),
                 "dup": {x for x in mine if mine.count(x) > 1} | (scope.aux_conflicts(aux) if aux else set())}
+        return side.numbering
 
     def textual(doc):
         active = active_text(doc.text)
@@ -271,7 +280,9 @@ def index_side(main: Path, supplement: Optional[Path], mode: str, main_aux: Opti
                 if active[x[0].start] == doc.text[x[0].start]]
     for group in groups:
         docs, recs, proofs, known, titled = _index_docs(
-            group, separate, set_numbering, textual if separate and group[0][1] == "supplement" else None)
+            group, separate, set_numbering, textual if separate and group[0][1] == "supplement" else None,
+            {("main", u.label): k for k, u in side.units.items()} if separate else None)
+        side.unread += [m for d in docs for m in d.unread]
         role_of = {i: d.role for i, d in enumerate(docs)}
         app_of = {i: (scope.appendix_pos(d.text) if d.role == "main" else None) for i, d in enumerate(docs)}
 
@@ -308,7 +319,7 @@ def index_side(main: Path, supplement: Optional[Path], mode: str, main_aux: Opti
             if inactive(r.doc_idx, r.span.start):
                 continue
             side.occurrences.append((_key(u.source, u.label, separate) if u.label else None, r.kind,
-                                     zone_at(r.doc_idx, r.span.start), r.span.name.endswith("*")))
+                                     zone_at(r.doc_idx, r.span.start), r.unit.starred))
             if not u.label:
                 side.unlabeled += 1
                 side.unlabeled_zones.append(zone_at(r.doc_idx, r.span.start))
@@ -330,13 +341,24 @@ def index_side(main: Path, supplement: Optional[Path], mode: str, main_aux: Opti
             doc = docs[pr.doc_idx]
             if inactive(pr.doc_idx, pr.span.start):
                 continue
-            body = _strip_comments(doc.text[pr.title_end:pr.span.body_end])
-            empty = _blank(actives[pr.doc_idx][pr.title_end:pr.span.body_end])
+            body, active = _strip_comments(pr.body(doc.text)), pr.body(actives[pr.doc_idx])
+            empty = _blank(active)
             span_ = (base + pr.doc_idx, pr.span.start, max(pr.span.end, pr.span.body_end))
             side.proof_spans.append(span_)
-            if pr.how == "ambiguous":
+            if pr.how in ("part", "empty"):   # the headed proof around it is credited; it holds no argument
+                continue
+            if pr.how == "unresolved-title":
+                f_, ln = doc.origin(pr.span.start)
+                title = tt.plain_title(pr.title or "")[0]
+                side.unresolved_titles.append((f"{f_}:{ln}", title, "the title names no result that can be found"))
+                side.zone_uncertain.add(zone_at(pr.doc_idx, pr.span.start))
+                kind = structure.claimed_kind(title)
+                side.uncertain |= {k for k, u in side.units.items() if u.kind == kind and not u.proved}
+                continue
+            if pr.candidates:                 # more than one result it may prove
                 side.uncertain |= {rec_key[i] for i in pr.candidates if i in rec_key}
                 side.zone_uncertain.add(zone_at(pr.doc_idx, pr.span.start))
+            if pr.how == "ambiguous":
                 continue
             if pr.how == "orphan":            # no plausible owner under proof_index's rules
                 f_, ln = doc.origin(pr.span.start)
@@ -345,17 +367,24 @@ def index_side(main: Path, supplement: Optional[Path], mode: str, main_aux: Opti
                 continue
             # "\begin{proof}[Proof sketch]" or "[Outline of the proof]" is not a full proof.
             sketch = pr.sketch
+            owners = [rec_key[i] for i in pr.owners if i in rec_key] + pr.foreign
+            proof_refs = {t for _, t in pi.iter_refs(active)}
+            deps = {_key(doc.role, t, separate) for t in proof_refs}
             if not sketch:
-                side.proof_locs.append((base + pr.doc_idx, pr.span.start,
-                                        [rec_key[i] for i in pr.owners if i in rec_key]))
+                side.proof_locs.append((base + pr.doc_idx, pr.span.start, owners))
                 if not empty:
                     side.full_spans.append({"g": span_[0], "start": span_[1], "end": span_[2],
-                                            "zone": zone_at(pr.doc_idx, pr.span.start),
-                                            "owners": [rec_key[i] for i in pr.owners if i in rec_key],
-                                            "body": actives[pr.doc_idx][pr.title_end:pr.span.body_end],
-                                            "deps": {_key(docs[pr.doc_idx].role, t, separate) for _, t in pi.iter_refs(
-                                                actives[pr.doc_idx][pr.title_end:pr.span.body_end])}})
-            proof_refs = {t for _, t in pi.iter_refs(actives[pr.doc_idx][pr.title_end:pr.span.body_end])}
+                                            "zone": zone_at(pr.doc_idx, pr.span.start), "owners": owners,
+                                            "body": active, "deps": deps, "foreign": bool(pr.foreign)})
+            for k in pr.foreign if not empty else ():   # "Proof of Theorem 1 of the main paper", in the supplement
+                un = side.units[k]
+                un.proof_bodies.append(body)
+                if sketch:
+                    side.sketched.add(k)
+                else:
+                    un.proved = True
+                    un.full_proofs.append(active)
+                    un.depends_on |= deps
             for i in pr.owners:
                 if i in rec_key:
                     if not sketch and not empty:    # a sketch never supplies a proof dependency
@@ -373,7 +402,7 @@ def index_side(main: Path, supplement: Optional[Path], mode: str, main_aux: Opti
                     _key(role_of[r.doc_idx], lab, separate) for lab in r.unit.depends_on
                     if lab in active_refs.get(i, set())}
         for p in side.full_spans:
-            if p["g"] >= base:              # a \\ref that only mentions a result is no dependency
+            if p["g"] >= base and not p.get("foreign"):     # a \\ref that only mentions a result is no dependency
                 p["deps"] &= set().union(*(side.units[k].depends_on for k in p["owners"]))
         for di, sp, title_end, owner, why in titled:
             _credit_title(side, docs[di], base + di, sp, title_end, owner, why, known, actives[di])
@@ -390,8 +419,8 @@ def _older(aux: Optional[Path], tex: Optional[Path]) -> bool:
 
 
 def _blank(active: str) -> bool:
-    """A proof body with nothing in it once masked text, spacing and QED marks are dropped."""
-    return not re.sub(r"[\s{}~." + _MASK + r"]|\\(?:qedhere|qed|par|noindent)\b", "", active)
+    """A proof body that holds no argument once masked text is dropped."""
+    return tt.no_argument(active.replace(_MASK, " "))
 
 
 def _credit_title(side: Side, doc, g: int, sp, title_end: int, owner: Optional[str], why: Optional[str],
@@ -432,13 +461,9 @@ def _printed_titles(texts: list) -> dict:
     def put(name, title):
         out[name] = title if out.get(name, title) == title else None
     for t in texts:
-        for m in pi._NEWTHM_RE.finditer(t):
-            put(m.group(2).strip(), m.group(3))
-        for m in pi._DECLTHM_RE.finditer(t):
-            nm = re.search(r"\bname\s*=\s*(\{[^{}]*\}|[^,\]]+)", m.group(1) or "")
-            for name in (n.strip() for n in m.group(2).split(",") if n.strip()):
-                if nm:
-                    put(name, nm.group(1).strip("{} "))
+        for d in tt.declarations(t):
+            if d.title is not None:
+                put(d.name, tt.plain_title(d.title)[0])
     return out
 
 
@@ -454,9 +479,6 @@ def _title_kind(title: Optional[str]) -> Optional[str]:
 
 _DEF_CMD_RE = re.compile(r"\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|"
                          r"(?:New|Renew|Provide|Declare)DocumentCommand|(?:g|e|x)?def)\*?(?![A-Za-z])")
-_VERBATIM_RE = re.compile(r"\\begin\{(verbatim|Verbatim|lstlisting|minted|comment)\*?\}.*?\\end\{\1\*?\}"
-                          r"|\\(?:verb|lstinline)\*?([^A-Za-z\s{])(?:(?!\2).)*\2", re.S)
-_IF_RE = re.compile(r"\\(?:if[A-Za-z@]*|fi|else)(?![A-Za-z@])")
 _MASK = "\u00b7"     # not a space, so masked text never makes two words adjacent
 
 
@@ -481,47 +503,15 @@ def _skip_group(text: str, i: int, open_: str, close: str) -> int:
     return i
 
 
-def _mask_literal_ifs(text: str) -> str:
-    """Mask the dead branch of \\iffalse ... [\\else ...] \\fi and \\iftrue ... \\else ... \\fi,
-    keeping the live one; other conditionals are left as they are."""
-    out, i = [], 0
-    for m in re.finditer(r"\\if(false|true)(?![A-Za-z@])", text):
-        if m.start() < i:
-            continue
-        depth, els, end = 0, None, None
-        for t in _IF_RE.finditer(text, m.start()):
-            tok = t.group(0)
-            if tok == "\\else":
-                if depth == 1 and els is None:
-                    els = t
-                continue
-            depth += -1 if tok == "\\fi" else 1
-            if depth == 0:
-                end = t
-                break
-        if end is None:                 # unbalanced: leave it, nothing can be said safely
-            continue
-        if m.group(1) == "false":
-            dead = (m.start(), els.end() if els else end.end())
-            tail = (end.start(), end.end()) if els else None
-        else:
-            dead = (m.start(), m.end())
-            tail = (els.start() if els else end.start(), end.end())
-        out.append(text[i:dead[0]] + _mask(text[dead[0]:dead[1]]))
-        i = dead[1]
-        if tail:                        # the live branch may hold further literal conditionals
-            out.append(_mask_literal_ifs(text[i:tail[0]]) + _mask(text[tail[0]:tail[1]]))
-            i = tail[1]
-    out.append(text[i:])
-    return "".join(out)
-
-
 def active_text(text: str) -> str:
-    """Text with verbatim material, \\iffalse blocks and macro-definition bodies masked (same
+    """Text with what LaTeX does not print (tt.inactive_spans) and macro-definition bodies masked (same
     length, newlines kept), so an example of a reference, label or theorem declaration inside
     them is not read as one. Not a TeX interpreter: what it cannot resolve stays visible."""
-    text = _VERBATIM_RE.sub(lambda m: _mask(m.group(0)), text)
-    text = _mask_literal_ifs(text)
+    out, last = [], 0
+    for a, b in tt.inactive_spans(text, comments=False):
+        out.append(text[last:max(a, last)] + _mask(text[max(a, last):b]))
+        last = max(b, last)
+    text = "".join(out) + text[last:]
     out, last = [], 0
     for m in _DEF_CMD_RE.finditer(text):
         if m.start() < last:
@@ -588,7 +578,18 @@ def check_ref_kinds(A: Side, separate: bool, add) -> None:
                     f"{A.units[k].kind}.", result=k, role=d["role"], file=str(f_), line=line)
 
 
-def _norm_map_key(k: str, separate: bool) -> str:
+def _imports_labels(main: Path, supplement: Path) -> bool:
+    """One of the files imports the labels of the other (xr package), and no label stands in both."""
+    docs = [pi.SourceReader(p.parent, main.parent).build_doc(role, p)
+            for p, role in ((main, "main"), (supplement, "supplement"))]
+    return any(tt.imported_labels([(d.root.stem, d.text) for d in docs])) \
+        and not set.intersection(*(pi.all_labels(d.text) for d in docs))
+
+
+def _norm_map_key(k: str, separate: Optional[bool]) -> str:
+    """separate None: a separate pair read as one label space (_imports_labels), whose map may name the file."""
+    if separate is None:
+        return re.sub(r"^(?:main|supplement):", "", k)
     if not separate:
         return k
     head = k.split(":", 1)[0]
@@ -1383,6 +1384,8 @@ def check_main_line(A: Side, relocations: dict, separate: bool, main_aux: Option
             f"Units reached only through a section the main text names, not through the main line: {ext}. "
             "Keep them only if the author wants this extension; otherwise cut them.")
 
+    unseen = sorted(k for k, z in A.zone.items() if z == "main" and A.units[k].kind in pi.rules.PROOF_TARGET_KINDS
+                    and not A.units[k].proved and k not in relocations)
     for k in sorted(k for k, z in A.zone.items() if z != "main" and k not in seen):
         u = A.units[k]
         where = {"result": k, "file": u.file, "line": u.line}
@@ -1394,7 +1397,9 @@ def check_main_line(A: Side, relocations: dict, separate: bool, main_aux: Option
             add("supplement_orphan_unit", "FAIL",
                 f"{k} ({u.kind}, {A.zone[k]}) is not used by any main-text result: a side branch. Cut it "
                 "from the paper, or make the main line use it"
-                + (f" (if it holds the proof of {restates[k]}, map the relocation)." if k in restates else "."),
+                + (f" (if it holds the proof of {restates[k]}, map the relocation)." if k in restates else
+                   f" (no proof of {', '.join(unseen)} was found: if this unit or one that uses it proves one of them, "
+                   "map the relocation)." if unseen else "."),
                 **where)
     if any(z != "main" for z in A.unlabeled_zones):
         add("unlabeled_supplement_units", "REVIEW",
@@ -1565,13 +1570,18 @@ def run_check(before_main: Optional[Path], after_main: Path, before_supp: Option
     if not draft and (before_supp is None) != (after_supp is None):
         raise ValueError("give a supplement for both sides or for neither")
     mode = mode or ("separate-self-contained" if after_supp else "none")
-    separate = after_supp is not None and mode == "separate-self-contained"
+    separate: Optional[bool] = after_supp is not None and mode == "separate-self-contained"
+    joined = separate and all(_imports_labels(m, s) for m, s in ((before_main, before_supp), (after_main, after_supp)) if s)
+    if joined:
+        separate, mode = None, "linked-appendix"
     A = index_side(after_main, after_supp, mode, main_aux, supplement_aux)
     findings: list = []
 
     def add(fid, status, msg, **ev):
         findings.append(Finding(fid, status, msg, ev))
 
+    if joined:
+        add("labels_imported", "INFO", "The files import each other's labels (xr package) and are read as one label space.")
     renames, relocations, replacements, map_errors = load_map(map_path, separate)
     for e in map_errors:
         add("map_malformed", "FAIL", e)
@@ -1579,6 +1589,10 @@ def run_check(before_main: Optional[Path], after_main: Path, before_supp: Option
     if A.unresolved_titles:
         add("proof_title_unresolved", "REVIEW", "Supplement proofs credited to no result: "
             + "; ".join(f"{at} {t!r}: {why}" for at, t, why in A.unresolved_titles) + ".")
+    B = None if draft else index_side(before_main, before_supp, mode, before_main_aux, before_supplement_aux)
+    unread = A.unread + ["Before the polish: " + m for m in (B.unread if B else []) if m not in A.unread]
+    if unread:
+        add("source_not_read", "REVIEW", "Results and proofs in these places were not compared. " + " ".join(unread))
     protected = structure.register_protection(register, separate, _norm_map_key)
     norm_rel: dict = {}
     for k, v in relocations.items():
@@ -1599,7 +1613,6 @@ def run_check(before_main: Optional[Path], after_main: Path, before_supp: Option
                "draft": True, "results_before": None, "results_after": len(A.units)}
         return findings, ctx
 
-    B = index_side(before_main, before_supp, mode, before_main_aux, before_supplement_aux)
     cuts, splits = load_cuts_splits(map_path, separate, add)
     targets = list(renames.values())
     for old, new in renames.items():

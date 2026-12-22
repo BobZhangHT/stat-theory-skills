@@ -108,7 +108,7 @@ If the augmented Phase 1 call fails so badly that the normal proof review cannot
 ```
 /proof-checker "neurips_2025.tex"
 /proof-checker "check the GMM generalization proof, focus on dimension dependence"
-/proof-checker "paper/main.tex --workspace C:\abs\paper-root"   # standalone worker into an existing proofaudit workspace
+/proof-checker "paper/main.tex --workspace /abs/paper-root"   # standalone worker into an existing proofaudit workspace
 /proof-checker "paper/main.tex --deep-fix"            # opt-in: reviewer also emits repair-grade suggestions for /proof-repair --from-review (nothing is applied)
 /proof-checker "paper/main.tex --restatement-check"   # opt-in: run Phase 3.6 to detect cross-location theorem-statement drift
 /proof-checker "paper/main.tex --deep-fix --restatement-check"   # both opt-ins, independent

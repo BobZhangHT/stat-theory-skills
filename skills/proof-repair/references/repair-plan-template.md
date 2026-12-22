@@ -41,7 +41,7 @@ A worked, filled specimen in both reference modes:
 `../../stat-shared-references/examples/repair-specification-example.md`.
 
 Patch rule of thumb: a patch referencing only its own file uses `\ref{}`; a patch
-crossing main ↔ supplement uses a hard-coded number, and a new supplement lemma gets an
+crossing main ↔ supplement uses a hard-coded number (an imported label where the paper uses `xr`), and a new supplement lemma gets an
 S-prefixed label whose assigned number is recorded for later main-text patches.
 
 ---
@@ -177,8 +177,8 @@ per-issue repair file** (L4/L5 patches), the downstream units to re-audit, and t
 **Pre-patch validation (all four must hold before the patch is final):**
 
 1. Every `\ref{}` / `\eqref{}` / `\cref{}` inside a patch resolves to a `\label{}` in the
-   *same* file. Otherwise convert it to a hard-coded reference.
-2. Every cross-file reference is a hard-coded number, never a `\ref{}`.
+   *same* file, or to one that the file imports (`\externaldocument`, `xr` package).
+2. Every other cross-file reference is a hard-coded number, never a `\ref{}`.
 3. Supplement numbering stays consistent: new supplement objects get S-prefixed display
    numbers, and assigned numbers are tracked across patches so the master plan agrees
    with itself.

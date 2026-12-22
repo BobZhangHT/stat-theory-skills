@@ -8,7 +8,7 @@ generator: extracted from theory-sharpen Step 0.5B per Codex threadId 019fa42e-2
 
 Query templates by framework axis, recency and venue gating rules, and worked examples of
 why pathway relevance depends on the paper's own classification. Consumed by
-`theory-sharpen` Steps 0.5B and 5A.
+`theory-sharpen` Steps 0.5B and 5A and by `theory-design` Steps 0.5B and X2.
 
 
 **Template 1: T1 journal search (Semantic Scholar API)**
@@ -17,11 +17,11 @@ GET https://api.semanticscholar.org/graph/v1/paper/search
   ?query={topic} {technique} {framework_keyword}
   &limit=20
   &year={current_year - 5}-{current_year}
-  &fields=title,authors,year,abstract,venue,citationCount,externalIds,publicationTypes
+  &fields=title,authors,year,publicationDate,abstract,venue,citationCount,externalIds,publicationTypes
   &venue=Annals of Statistics,JASA,Biometrika,JRSS B,Econometrica,Journal of Econometrics,JMLR,Bernoulli,EJS
 
 Filters applied client-side:
-  - Sort by: publicationDate desc (recent first)
+  - Sort by: publicationDate desc (recent first); by year where the date is empty
   - Drop: citationCount = 0 AND year < current_year-1 (filters dead papers)
   - Keep top 5-10 most-cited from last 3 years
 ```
@@ -44,10 +44,39 @@ GET https://api.semanticscholar.org/graph/v1/paper/search/bulk
   ?query={topic} {framework_keyword}
   &sort=citationCount:desc
   &limit=20
-  &year={current_year - 5}-{current_year}
+  &year={current_year - 10}-{current_year}      (theory-sharpen, for the recent consensus: current_year - 5)
+  &fields=title,authors,year,venue,citationCount,externalIds
 
-Purpose: identify what the field considers "canonical" recent work
+Purpose: identify what the field considers "canonical" work
 ```
+
+**Template 4: Preprints (arXiv API)**
+```
+GET https://export.arxiv.org/api/query
+  ?search_query=all:"{topic}" AND all:"{technique}" AND submittedDate:[{start} TO {today}]      (URL-encoded)
+  &sortBy=submittedDate&sortOrder=descending&start=0&max_results=100
+  Dates are YYYYMMDDHHMM in GMT; {start} lies 24 months before {today}. No venue or citation filter.
+  Useful categories: cat:math.ST, cat:stat.ME, cat:stat.ML, cat:cs.LG, cat:econ.EM
+
+Read every page: raise start by 100 until it reaches opensearch:totalResults, one call every three seconds.
+Where that is too much to read, narrow the query; do not stop at the first page.
+
+Run it three ways, the last one once per author:
+  1. topic + technique
+  2. the claim itself: result type + setting, in the words a competitor would use
+  3. the authors of the three closest papers found so far (au:"First Last")
+
+A web search has neither a period nor pages: it can add a hit, not show that there is none.
+```
+
+**Search log** (in `LITERATURE_ANCHOR.md`, or beside the benchmarking table)
+```
+| Date | Source | Query | Read | Closest hit, and how it differs |
+|------|--------|-------|------|---------------------------------|
+```
+One row per query, also when it finds nothing; "Read" is the number of titles read out of those found.
+A statement such as "no close prior work" holds for the queries and dates in this log, so repeat the
+preprint queries before submission.
 
 **Topic signature builder** (call before searches):
 ```
@@ -73,7 +102,8 @@ Query format: {PRIMARY_TOPIC} + {MAIN_TECHNIQUE} + {FRAMEWORK_KEYWORD} + ({REGIM
 
 ### Recency & venue gating rules
 
-Strict rules for the Literature Anchor Table:
+Strict rules for the Literature Anchor Table. They do not apply to a novelty check: a preprint of last
+month, uncited and in no venue, can hold the result.
 
 1. **Recency**: prefer last 3 years, hard cap at last 5 years for "recent T1" set
 2. **Venue gate**: T1 only — drop T2/T3 from the anchor set

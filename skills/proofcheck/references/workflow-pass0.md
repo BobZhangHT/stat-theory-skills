@@ -23,14 +23,12 @@ resolved against the shared store, never as re-typed statements; an assumption i
 matching registry ID is itself a finding (Pass 3 check 3b). Never invent an `A_*` identifier: a
 needed-but-unregistered assumption is `PROPOSED:<issue-id>:<n>` until the registry step.
 
-**Task 2B: Cross-Reference Audit** - mechanical, produced by `index` (findings `undefined_ref`,
-`cross_file_ref_leak`). Two convention checks stay judgment:
+**Task 2B: Cross-Reference Audit** - mechanical, produced by `index` and `freeze` (`undefined_refs`, and the
+warnings `cross_file_ref_leak` and `typed_number_unread`). Two convention checks stay judgment:
 
-- **Hard-coded number convention**: in two-file mode each "of the supplement" / "of the main text"
-  mention should carry a hard-coded number ("Lemma S.3 of the supplement"); the CLI flags the broken
-  `\ref`, you confirm the replacement text reads correctly. Hard-coded numbers in prose cannot all be
-  found mechanically: in submission assurance, record the restatement/hard-coded registry the CLI asks
-  for.
+- **Numbers across files**: in two-file mode each "of the supplement" / "of the main text" mention carries a
+  hard-coded number ("Lemma S.3 of the supplement"), unless the file imports the labels of the other one (`xr`
+  package). The CLI flags a `\ref` that prints `??`; you confirm that the text with the number reads correctly.
 - **Supplement numbering consistency**: S-prefixed display numbers (for example
   `\renewcommand{\thelemma}{S.\arabic{lemma}}`), verified by inspection.
 
@@ -62,9 +60,14 @@ While checking each unit, record every external fact it consumes as an input row
 `PAPER_CITATION`, `PAPER_ASSERTED_UNPROVED`, `UNSTATED_USED`, `UPSTREAM_ISSUE_CLAUSE`,
 `STANDARD_NAMED_FACT`, `PENDING_PREDECESSOR_CLAUSE`, each with `required_form`, `load_bearing`, and a
 `verification_status`. Consequences enforced by the CLI: `UNSTATED_USED` auto-creates a
-`HIDDEN_ASSUMPTION` issue; a load-bearing input below `INDEPENDENTLY_CHECKED` caps the unit at
+`HIDDEN_ASSUMPTION` issue; a load-bearing input below `EXACT_STATEMENT_CHECKED` caps the unit at
 `AUDIT_PASS_CONDITIONAL`; an `UPSTREAM_ISSUE_CLAUSE` forbids an unconditional pass downstream;
 top-down checking records a consumer's not-yet-checked predecessor as `PENDING_PREDECESSOR_CLAUSE`
-instead of calling the consumer `Verified`. Only the CLI upgrades a source status, and only on a
-quote receipt (verbatim span + locator + source hash re-found in the source); a source status you
-merely assert is recorded as `claimed_source_status`.
+instead of calling the consumer `Verified`.
+
+An input reaches `EXACT_STATEMENT_CHECKED` or `INDEPENDENTLY_CHECKED` only through a review of its own
+(`review-begin --role input-review --unit-id U --input-id IN`, then `input-check --input-id IN --review-call RV`).
+Every finding of that review needs a disposition, and a later input review that does not validate the input cancels
+the receipt. A `PAPER_CITATION` stays `LOCAL_EXCERPT_ONLY` at best, because no command can yet compare a quote with the
+cited source; with a load-bearing one the result passes only conditionally. The CLI refuses a higher status that is
+merely asserted.

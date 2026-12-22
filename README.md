@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/gyf9712/stat-theory-skills/actions/workflows/tests.yml/badge.svg)](https://github.com/gyf9712/stat-theory-skills/actions/workflows/tests.yml)
 
-A pipeline of 6 Claude Code skills for working with mathematical proofs in
+A pipeline of seven Claude Code skills for working with mathematical proofs in
 statistics, econometrics, and ML theory papers. Goes from **designing a theoretical
 framework** through **finding proof errors** to **theoretical sharpening with
 literature support**, with deterministic Python checks behind the judgment work.
@@ -63,6 +63,15 @@ review → final report.
 - Anti-fabrication enforcement: flags "clearly / obviously / by standard arguments"
 - Codex MCP cross-review (independent second opinion)
 
+### `/proof-checker` — Independent review of one result
+
+The review worker of the pipeline. `/proofcheck` calls it for one theorem, lemma or tight
+cluster; it also runs on its own:
+
+- A fresh Codex thread for every unit, with a prompt that never shows what Claude found
+- A failure certificate (exact counterexample or failing step) for every S0, S1 and INVALID issue
+- Records issues in the shared audit workspace; never edits the paper, fixes belong to `/proof-repair`
+
 ### `/proof-repair` — Literature-backed repair plans
 
 Takes a `/proofcheck` audit and produces self-consistent repair plans with
@@ -102,7 +111,8 @@ Designs and runs reproducible simulations to top-stat-journal standards
 
 - **Theory-to-simulation mapping**: every theorem gets a verification experiment
 - **Stress tests**: violate each assumption one at a time
-- **Rate verification**: log-log slope analysis with confidence bands
+- **Rate verification**: one design per kind of claim (exact rate, upper bound, proportional
+  limit, ...), a grid checked against rival rates before it is run, a tolerance fixed in advance
 - **Coverage verification**: empirical coverage of CIs vs nominal level
 - **Reproducibility**: deterministic seeds, parallel execution, versioned dependencies
 - **Publication-grade figures** (stat-journal conventions, NOT Nature defaults):
@@ -144,7 +154,8 @@ genuinely different logical orders: a **theory** paper's centrepiece is the theo
 **methodology** paper's is the estimator, an **application** paper's is the empirical
 finding.
 
-- Mandatory **literature anchoring** first: identify the field's *theoretical inertia*
+- Mandatory **literature anchoring** first, preprints included and every query logged:
+  identify the field's *theoretical inertia*
   (the defaults a referee unconsciously expects), then choose positioning
   (`INCREMENTAL` / `LATERAL` / `DISRUPTIVE`) and derive the constraints that bind every
   later phase decision
@@ -176,18 +187,19 @@ not certify correctness it cannot actually check.
 
 | Script | Checks | Exit code |
 |---|---|---|
-| `proof_index.py` | Theorem inventory, `\ref` dependency DAG, topological check order, cycle detection, cross-file reference leaks | 1 on structural failure |
-| `proof_gap_scan.py` | Obligation Ledger closure: `BLOCKED` under a provable status, missing closure fields, undefined bridge IDs, blank verification checks; malformed `attribution-candidate` / `reuse-id` metadata as WARN | 1 on structural incompleteness |
+| `proof_index.py` | Theorem inventory over the main file, the supplement and every input file; the proof of each result, credited only on stated evidence (`tex_theorems.py`, `proof_attribution.py`); `\ref` dependency DAG, topological check order, cycle detection, cross-file reference leaks | 1 on structural failure |
+| `proof_gap_scan.py` | Obligation Ledger closure: a finished status without a proof, `BLOCKED` under a provable status, missing closure fields, undefined bridge IDs, blank verification checks; malformed `attribution-candidate` / `reuse-id` metadata as WARN | 1 on structural incompleteness |
 | `theory_polish_check.py` | Theory check in two modes. Draft (`--after-main` alone, for `stat-paper-write`): every appendix/supplement unit used by the main line or in a section the main text names, every section pointed to, style signals. Polish (with `--before-*`, for `stat-theory-polish`): also the theory text must not grow, and no labeled result or proof is lost (renames, relocations and replacements via `POLISH_MAP.json`, each replacement by a proved label, a whitelisted schema, or a lock citation with a usable Reference; the last two also need a locally closed package obligation; one action per source; `folds` for a lemma absorbed by its one consumer, `unrestated` for a dropped copy of a main-text statement); changed statements, dependencies and counted scope flagged for review; a result word that names the wrong kind before `\ref`. Both modes count formal results, list single-use ones and check that main proofs come first; a separate supplement may title a proof "Proof of Theorem 1 of the main paper" (needs the main `.aux`). Structure checks live in `theory_polish_structure.py` | 1 on a side branch, an unpointed section, growth, a lost result or proof, unbacked replacement, fold or dropped restatement, or wrong reference kind |
 | `proof_architecture_check.py` | `PROOF_ARCHITECTURE.md` against the proof packages: every re-proved known result is cited or credited (`IMPORT` / `REPROVE_ATTRIBUTED`), every shared step is `EXTRACT`ed or kept `INLINE` with a reason, sources and lock sites agree; `--stage draft` forbids undecided rows | 1 on a mechanical disagreement |
 | `simulation_ledger_check.py` | Claim Evidence Ledger: approved state vocabulary, one row per claim, DESIGN covers every adequacy dimension, no `CONTRADICTED` without triage; plus `--self-lint` for the skill file | 1 on hard assertion failure |
 | `skill_lint.py` | Every file reference in a `SKILL.md` resolves in the **installed** layout; no control characters | 1 on unresolvable reference |
+| `proofaudit_cli.py` | The audit workspace behind `/proofcheck`: frozen statements, one record per result, reviewer calls, verdicts derived from the records, export. Commands and exit codes: `proof-audit-schema.md`, section 11 | 1 gate refused, 2 usage, 3 sources changed |
 | `venue_tiers.py` | Rule data: venue credibility tiers T1–T4 | — |
 
 Run the whole suite:
 
 ```bash
-python -m unittest discover -s tests -p "test_*.py"
+python3 -m unittest discover -s tests -p "test_*.py"
 ```
 
 ## Maintenance
@@ -223,7 +235,7 @@ cd stat-theory-skills
 bash install.sh
 ```
 
-`install.sh` copies all six skills plus `stat-shared-references/` — its `*.md`
+`install.sh` copies all seven skills plus `stat-shared-references/` — its `*.md`
 protocols, `scripts/*.py`, and `examples/*.md`. Copying skill directories by hand is
 not enough: the skills reference the shared directory as `../stat-shared-references/…`,
 which only resolves once everything sits together under `~/.claude/skills/`.
@@ -236,8 +248,8 @@ if you use both.
 ## ⚠️ Important: Use Claude Opus
 
 These skills are designed for **deep mathematical reasoning** and are optimized for
-**Claude Opus**. Each skill's YAML frontmatter declares `model: opus`, and the
-skill body reminds you at the top.
+**Claude Opus**. The YAML frontmatter of every skill except `proof-checker`, whose deep review
+Codex runs, declares `model: opus`.
 
 Before invoking any of these skills, ensure your Claude Code session is on Opus:
 
@@ -257,6 +269,7 @@ You can also set Opus as your default in `~/.claude/settings.json`:
 Why Opus matters here:
 - `theory-design`: needs to read a field's theoretical inertia, not just its topics
 - `proofcheck`: needs to spot subtle quantifier errors, hidden assumptions
+- `proof-checker`: needs to build the obligation ledger and test the reviewer's findings
 - `proof-repair`: needs to verify cited theorems match prerequisites exactly
 - `theory-sharpen`: needs to reason about minimax lower bounds and rate optimality
 - `theory-simulation`: needs to tell coverage from evidentiary strength
@@ -271,6 +284,7 @@ After install + `/model opus`:
 ```
 /theory-design            # start a new topic from a blank page
 /proofcheck papers/my-paper/paper.tex
+/proof-checker papers/my-paper/paper.tex
 /proof-repair papers/my-paper/
 /theory-sharpen papers/my-paper/
 /theory-simulation papers/my-paper/
@@ -279,8 +293,9 @@ After install + `/model opus`:
 
 ## Codex review (optional but recommended)
 
-Five of the six skills can optionally invoke Codex (OpenAI GPT) as an **adversarial
-reviewer**. They call the MCP tools `mcp__codex__codex` and `mcp__codex__codex-reply`.
+Six of the seven skills invoke Codex (OpenAI GPT) as an **adversarial reviewer**. It is optional
+except in the proof audit (`/proofcheck`, `/proof-checker`), whose submission gate stays blocked
+without it. They call the MCP tools `mcp__codex__codex` and `mcp__codex__codex-reply`.
 
 codex-cli 0.154 removed `codex mcp-server`. This repo bundles the **codex-exec bridge**
 (`stat-shared-references/tools/codex-exec/server.py`, vendored from ARIS under MIT). It serves the
@@ -342,6 +357,7 @@ round-by-round dialogue so the user can override either model's position.
 | Skill | Codex's adversarial role |
 |-------|-------------------------|
 | `proofcheck` | Cross-confirm S0/S1 issues + spot-check verified units + find missed issues |
+| `proof-checker` | Independent review of one result or cluster in a fresh thread |
 | `proof-repair` | Stress-test each proposed repair; try to break it |
 | `theory-sharpen` | Independently assess assumption relaxability, rate optimality, theory-practice gaps |
 | `theory-simulation` | Pre-run design review + post-run figure/reconciliation review |

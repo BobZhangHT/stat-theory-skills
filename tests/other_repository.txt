@@ -1,0 +1,5 @@
+# Files of stat-writing-skills that the documents of this repository name; tests/test_documents.py reads this list.
+stat-shared-references/scripts/bound_terms_check.py
+stat-shared-references/scripts/cache_queue_lint.py
+stat-shared-references/scripts/stat_consistency.py
+stat-shared-references/stat-theory-writing.md

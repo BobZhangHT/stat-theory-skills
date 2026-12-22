@@ -25,8 +25,9 @@ standalone, produce the report with the same sequence (full detail in `/proofche
    `AUDIT_PASS (non-formal)`).
 2. `proofaudit report-data`: every count, status table, issue table, and unchecked scope comes from
    `REPORT_DATA.json`; generated blocks are not editable.
-3. Write **narrative slots only** (summary, what remains open, suggested repairs), each sentence citing
-   unit/issue/input/evidence IDs; submit through `capture` -> `report-record`.
+3. Write **the narrative only** (summary, what remains open, suggested repairs), each sentence citing
+   unit/issue/input/evidence IDs, below the generated part of a Markdown file in `audit/inbox/`, and file it with
+   `report-record`.
 4. Independent read-only fact-check of the candidate (fresh `medium` thread over candidate, data,
    statements, issues, evidence; bound to the candidate's sha256): `factcheck-begin` /
    `factcheck-record`. Any `UNSUPPORTED`/`CONTRADICTED` claim returns you to step 3.

@@ -2,7 +2,7 @@
 
 Optional per-unit layer for theorems that invoke classical results (CLT/Slutsky, MLE, Wilks, UMP, bootstrap, empirical process,
 mixing, Lasso ...). It adds pattern/stage accounting to the local check; it never selects a severity and never replaces
-reading the proof. Library: `stat-shared-references\theory-patterns\` (README, logic-validation-order.md, modules\*.md).
+reading the proof. Library: `stat-shared-references/theory-patterns/` (README, logic-validation-order.md, modules/*.md).
 A project may add a data-only overlay (`--patterns-local ABS`, ids `LOCAL.<NS>.*`); shared files are never edited for a project.
 
 ## Sequence (after the statement gate, while the unit is CHECKING)
@@ -16,7 +16,7 @@ A project may add a data-only overlay (`--patterns-local ABS`, ids `LOCAL.<NS>.*
    `ESTABLISHED` (with support_refs to a step or a verified input) / `VIOLATED` / `UNSTATED` / `UNRESOLVED` / `NOT_APPLICABLE`.
 5. Probes (exact, stdlib, optional): `record --kind theory-probes` with `{unit_id, specs:[{probe_id, version, binding_refs, payload}]}`;
    probes: quantifier_diff, boundary_scan, rate_ledger, probability_budget, convergence_modes, usepoint_matrix
-   (payload grammars: `proofaudit\theory\probes\README.md`). `EXACT_FAILURE` is only relative to the structured input you encoded;
+   (payload grammars: `proofaudit/theory/probes/README.md`). `EXACT_FAILURE` is only relative to the structured input you encoded;
    you must state that the encoding is faithful. Float or sampled evidence is a `CANDIDATE`.
 6. `record --kind local-check` with a `theory_logic` block: `{schema_version, registry_sha256, route_sha256, probe_bundle_sha256|null,
    pattern_ids (= REQUIRED ids of the route), stages:[{stage_id, status, blocked_by, precondition_results, probe_ids}]}`.
@@ -31,4 +31,4 @@ A project may add a data-only overlay (`--patterns-local ABS`, ids `LOCAL.<NS>.*
 - Editing the statement/proof (semantic change) or the registry makes the route stale: re-run steps 1-6.
 - Five different outcomes, never conflated: hypothesis not established / hypothesis violated (the use step FAILs, the theorem may still be true) /
   proof reasoning error / conclusion false (needs a statement-level certificate for INVALID) / checker cannot decide (UNRESOLVED).
-- Absence of `theory_logic` is still accepted (the layer is optional until the benchmark gate in `_plans\THEORY_PATTERNS_DESIGN_v2_DECISIONS.md` is met).
+- Absence of `theory_logic` is accepted: the layer is optional.

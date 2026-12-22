@@ -24,7 +24,7 @@ the reuse is statistically legitimate:
 | Methods used paired-replicate sharing | Required for valid paired comparisons | Reuse for non-paired metrics only |
 | Failures logged, not silently dropped | Silent drops bias aggregates | Audit raw outputs; if not recoverable, rerun |
 | Truth target matches the theorem | Sim may have compared to wrong ground truth | Recompute against correct truth or rerun |
-| Tuning was held fixed across reps within cell | If tuning varied, the variability is a noise floor | Refer to A2.7 |
+| One tuning rule was used for all replicates of a cell | The rule is part of the method. A data-driven rule (CV, BIC, plug-in) may pick a different value in each replicate, and that variability belongs in the results | Rerun if the rule itself changed between replicates; for how it was chosen see A2.9 |
 
 Reuse without this audit is a referee magnet. Only bless reuse after all checks pass.
 

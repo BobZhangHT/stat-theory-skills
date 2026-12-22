@@ -52,6 +52,10 @@ Run `proofaudit diff --workspace ABS --from <baseline-snapshot> --to current` an
 - Whether the change is a **STRUCTURAL EDIT** (proof rewritten, new lemma inserted, missing step filled; empty statement diff) or a **SEMANTIC EDIT** (claim weakened, assumption added, rate revised, quantifier or constant changed; non-empty statement diff). The class is decided by the **diff**, not by the repair class name: Fix-Constants and Fix-Quantifiers patches that change a statement, rate, or quantifier are SEMANTIC (L5).
 - For any SEMANTIC EDIT, read the change log in the **per-issue repair file** that the patch references (L5: `ORIGINAL CLAIM → REVISED CLAIM → REASON FOR WEAKENING → DOWNSTREAM IMPACT`; L4: the Assumption-Extension Change Log). If it is missing for a SEMANTIC EDIT, that itself is a fatal re-audit issue (`NEW-S0`: an undocumented or unpropagated semantic change is a defect even if the algebra is correct). Looking for the table in `PATCHES.md` is wrong: that file holds only a reference.
 
+A repair can also change a condition that stands in running text, which no statement diff shows. The refreeze lists
+such sentences, and those that moved to another section or between other results, under `prose_changes`; settle each
+with `record --kind prose-change` (`affects`: the results that rest on it). A changed condition is a SEMANTIC EDIT of every result it affects.
+
 The audit is performed **against the REVISED claim**, not the ORIGINAL claim. A claim weakening is not a defect when documented; an undocumented or unpropagated weakening is.
 
 #### P2. Per-issue closure verification
@@ -146,7 +150,7 @@ It does **not** require the re-audit to prove that no better Phase A repair exis
 
 #### P3.7. Citation lock manifest consistency check (read-only)
 
-Read `papers/<paper-name>/cited_results.lock.md` per `../../stat-shared-references/cited-results-lock-protocol.md`. The re-audit performs a read-only consistency check:
+Read `papers/<paper-name>/cited_results.lock.md` per `../../stat-shared-references/cited-results-lock-protocol.md`. The re-audit performs a read-only consistency check of the rows in force, i.e. the last row for each site, reference and purpose:
 
 - Every row's `Reference` resolves to an existing cache entry (`paper:<bibkey>#<result_id>` is in `~/.claude/literature_cache/papers/<bibkey>.md`).
 - Every row's `Entry hash at decision` matches the cache entry's current hash, OR the row is flagged STALE in the validation report.
@@ -156,10 +160,8 @@ Read `papers/<paper-name>/cited_results.lock.md` per `../../stat-shared-referenc
 
 The verification-floor sub-check is mechanical; run it by script rather than by reading:
 
-```
-uv run python "C:\Users\yguo12\.claude\skills\stat-shared-references\scripts\cache_queue_lint.py" \
-  --lock papers/<paper-name>/cited_results.lock.md \
-  --json-out audit/08_post_repair/cache_queue_lint.json
+```bash
+uv run python "$HOME/.claude/skills/stat-shared-references/scripts/cache_queue_lint.py" --lock "papers/<paper-name>/cited_results.lock.md" --json-out "papers/<paper-name>/audit/08_post_repair/cache_queue_lint.json"
 ```
 
 The remaining sub-checks (cache-entry resolution, hash match, bridge-artifact existence, citation coverage) stay manual reads. Findings are written to `papers/<paper-name>/audit/08_post_repair/lock_manifest_validation.md`. STALE and GAP flags on other rows are warnings. On a load-bearing row, a STALE entry or a verification floor below `independently_checked` blocks `CONVERGED` in Step P6; `cache_queue_lint.py` checks the floor (it exits nonzero), and the executor records the STALE check.

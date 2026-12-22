@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from pathlib import Path
 
 from .errors import UsageError
@@ -156,6 +157,9 @@ def semantic_normalize(text):
                 i = j + 1
                 while i < n and t[i] in " \t":
                     i += 1
+                # the end of line that the comment swallows still ends a control word: `\sin%\nh` is `\sin h`
+                if i < n and t[i] in _LETTER + "@" and out and re.fullmatch(r"\\[A-Za-z@]+", out[-1]):
+                    pend = True
         elif ch == "\\":
             flush()
             j = i + 1

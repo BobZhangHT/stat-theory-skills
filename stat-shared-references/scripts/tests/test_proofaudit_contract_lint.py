@@ -40,7 +40,8 @@ FAKE_CLI = lint.CliInfo(subcommands={
     "diff": {"flags": {"--workspace", "--json", "--from", "--to", "--json-out"}, "choices": {}},
     "snapshot": {"flags": {"--workspace", "--json", "--kind"}, "choices": {}},
 })
-UV = 'uv run python "C:\\Users\\yguo12\\.claude\\skills\\stat-shared-references\\scripts\\proofaudit_cli.py"'
+UV = 'uv run python "$HOME/.claude/skills/stat-shared-references/scripts/proofaudit_cli.py"'
+UV_WINDOWS = 'uv run python "C:\\Users\\me\\.claude\\skills\\stat-shared-references\\scripts\\proofaudit_cli.py"'
 
 
 def run_docs(text, name="proofcheck/SKILL.md", cli=FAKE_CLI, newline="\n", enums=ENUMS, paths=PATHS):
@@ -67,6 +68,10 @@ class SubcommandTest(unittest.TestCase):
 
     def test_unknown_flag_fails(self):
         f = run_docs(f"```powershell\n{UV} init --workspace X --bogus 1\n```\n")
+        self.assertIn("unknown_flag", rules(f, "FAIL"))
+
+    def test_a_windows_path_to_the_cli_is_read_too(self):
+        f = run_docs(f"```powershell\n{UV_WINDOWS} init --workspace X --bogus 1\n```\n")
         self.assertIn("unknown_flag", rules(f, "FAIL"))
 
     def test_abbreviation_in_inline_code(self):

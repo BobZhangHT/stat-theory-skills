@@ -8,7 +8,7 @@ description: >-
   (2) AUDIT mode — when the paper already has simulations, evaluate whether they
   actually verify the theorems, identify claim-coverage gaps and adequacy flaws,
   and propose targeted improvements (extend / add / reformat) rather than full
-  redesign. Produces publication-grade figures (no titles, content in caption,
+  redesign. Produces publication-grade figures (no titles, short captions,
   color-blind safe) and feeds findings back to refine theory. Use when user says
   "simulation plan", "Monte Carlo", "验证理论", "审查 simulation", "audit simulation",
   "模拟实验", "已有 simulation 检查", "stress test theory", "bridge simulation",
@@ -29,13 +29,13 @@ model: opus
 Bridges theoretical results and simulation experiments, two-way:
 
 ```
-Theory ←————— stress tests, rate slopes ——————→ Simulation
+Theory ←————— stress tests, rate checks ——————→ Simulation
        ←————— sharper bounds, weakened —————→
               assumptions discovered from sim
 ```
 
 Built to **top statistics journal standards**: clearly stated DGPs, multiple sample
-sizes, Monte Carlo replications, rate verification via log-log slopes, stress tests
+sizes, Monte Carlo replications, a rate check that fits the kind of claim, stress tests
 on every assumption, finite-sample vs asymptotic comparisons, and publication-grade
 figures conforming to AoS / JASA / Biometrika / JRSS-B style.
 
@@ -68,8 +68,8 @@ A theoretical result is taken seriously by reviewers when simulation:
 
 A simulation is taken seriously by reviewers when it has:
 - **Reproducible DGPs** with hierarchical RNG streams (not just a single seed)
-- **Multiple cells along the asymptotic path** the theory uses
-  (e.g., `s log d / n` fixed, NOT just "multiple n and d")
+- **Multiple cells along the asymptotic path** the theorem uses: cells over which the rate
+  $r_n$ falls, or cells at a fixed ratio when the theorem is about a proportional limit
 - **MCSE-driven replication count** for each metric (NOT a fixed B threshold)
 - **Honest stress tests**, including least-favorable DGPs matched to the theorem
 - **Inference diagnostics beyond rate**: size, local power, interval length,
@@ -119,10 +119,10 @@ Reason codes for `PARTIAL` / `CONTRADICTED` (multiple allowed, e.g.
 
 | Code | Failure |
 |---|---|
-| `path` | the asymptotic path the theorem uses is not held (e.g. $n$ varies but $s\log d/n$ is not fixed) |
+| `path` | the grid does not follow the theorem's asymptotic path, or cannot tell the claimed rate from its rivals (e.g. $s\log d/n$ is held fixed while a rate in $s\log d/n$ is claimed) |
 | `metric` | the measured quantity is not what the theorem bounds |
 | `precision` | too few replications; MCSE too large to identify the claim |
-| `grid` | too few cells (three sample sizes cannot fit a rate slope) |
+| `grid` | too few cells (three sample sizes fit a slope but do not show whether it is stable) |
 | `comparator` | the required baseline is missing or wrong |
 | `reporting` | the numbers or figure do not permit verification |
 | `stress-coverage` | a robustness claim tested against only one violation type |
@@ -149,7 +149,7 @@ protocol; failing to certify the inequality at low precision is `PARTIAL[precisi
 Protocol and diagnostics: `../stat-shared-references/term-level-bound-verification.md`.
 
 Bound claims add these fields to the ledger row (`n/a` when the claim is $O_P$ only):
-`required_level | reached_level | terms (matched / upper-bound only / not isolated) | constants (explicit checked at k cells / not checked; implicit estimated C_k ± CI)`.
+`required_level | reached_level | terms (matched / upper-bound only / constant only estimated / not isolated / not matched) | constants (explicit checked at k cells / not checked; implicit estimated C_k ± CI)`.
 
 **Severity.** `PRIMARY` + (`NO` or `CONTRADICTED[*]`) is CRITICAL. `SECONDARY` +
 `PARTIAL[reporting]` is MINOR. Everything else falls between; judge by how much the
@@ -173,7 +173,7 @@ rigorously than it designs its own.
 | **Selection discipline** | every cell, method, regime, and DGP that was run is reported, or its omission is explained | `reporting` |
 | **Tuning protocol** | tuning is described and reproducible, and any claimed advantage holds under data-driven tuning, not only oracle tuning | `comparator` |
 | **Computational adequacy** | any practicality claim is backed by runtime, memory, failure rate, and scaling against the baseline | `reporting` |
-| **Reuse legitimacy** | reusing an existing run requires replicate-level outputs, recorded RNG streams, paired sharing, logged failures, the correct truth, and tuning held fixed within a cell | rerun required |
+| **Reuse legitimacy** | reusing an existing run requires replicate-level outputs, recorded RNG streams, paired sharing, logged failures, the correct truth, and one tuning rule within a cell | rerun required |
 | **Bound fidelity** (conditional) | applies only to bound, rate and interval-formula claims: the evidence reaches the *required* match level (`T` for implicit constants, `E` for a single explicit inequality, `TL` for an explicit multi-term bound or formula), every term was exercised and isolated, and every explicit constant was checked | `term`, `constant` |
 
 **DESIGN**: a planned experiment that has not stated its position on the four design dimensions and on bound fidelity (a required level, or "n/a: implicit-constant rate") is not
@@ -204,9 +204,9 @@ Build the **Theory-to-Simulation Mapping Table**:
 ```markdown
 | Theory ID | Statement | Quantities to verify | Assumptions to stress |
 |-----------|-----------|---------------------|----------------------|
-| Thm 1 | √n-consistency under A1-A3 | bias, variance, MSE rate | break A1: i.i.d., A3: tail |
+| Thm 1 | √n-consistency under A1-A3 | 50%, 90%, 99% quantiles of √n‖θ̂ − θ*‖; bias and MSE besides | break A1: i.i.d., A3: tail |
 | Thm 2 | Asymptotic normality | coverage of 95% CI | sample size threshold |
-| Thm 3 | Rate O(n^{-2/(2+d)}) | log-log slope ≈ -2/(2+d) | d growth, smoothness |
+| Thm 3 | Rate O(n^{-2/(2+d)}) | growth of error / n^{-2/(2+d)} | d growth, smoothness |
 | Cor 1 | Uniform over Θ | sup-norm error vs θ | hardest θ in Θ |
 ```
 
@@ -302,7 +302,8 @@ For each existing experiment, score against the standards from Steps 1-4:
 
 ### Audit against standards
 | Criterion | Status | Issue |
-[asymptotic path declared; loss object matches the theorem; >=6 cells along the path;
+[asymptotic path declared; the grid can tell the claimed rate from its rivals; loss object
+matches the theorem; >=6 cells along the path;
 MCSE reported; paired replicates; failure rates reported; comparator adequate;
 match level reached vs required (T / E / TL) for any claim with explicit terms or
 constants: is each term isolated and exercised, was every explicit constant checked,
@@ -350,19 +351,24 @@ Step 4. Computation check
   - If contradiction disappears under correct computation → IMPLEMENTATION BUG, not theorem failure
 
 Step 5. MC precision check
-  - Compute MCSE for the contradicting quantity
-  - Is |empirical − theoretical| > 2 × MCSE?
-  - If not → APPARENT CONTRADICTION IS WITHIN MC NOISE; not real
+  - Compute the MCSE of the contradicting quantity and the 95% interval for
+    (empirical − theoretical); for an inequality, the one-sided limits
+  - Compare the whole interval with the tolerance fixed in advance. Whether it covers 0 decides nothing:
+    inside the tolerance → agreement on this grid, no contradiction
+    entirely outside → the difference is material and not Monte Carlo noise; go on to Step 6
+    overlapping its edge → INCONCLUSIVE at this B: neither a contradiction nor agreement
 
 Step 6. Localization
   - Does the contradiction occur in ALL cells, or only specific regimes?
-  - Pre-asymptotic only (small n)? → finite-sample effect; theory still valid asymptotically
-  - All n? → genuine asymptotic contradiction
+  - Small n only, and shrinking as n grows? → finite-sample effect
+  - All n, without shrinking? → candidate for a genuine contradiction
   - Off-assumption only? → robustness limit, not theorem failure
 
 Step 7. Escalation routing
   - Implementation / reporting issue (Steps 1, 2, 3, 4) → fix and rerun
-  - Within MC noise (Step 5) → not a contradiction; update conclusion to "consistent within MC error"
+  - Inconclusive (Step 5) → PARTIAL[precision]; fix a larger B from the MCSE the decision needs and run
+    it once, or use a sequential rule with valid error control. Adding runs until the interval gives the
+    wanted answer invalidates the interval
   - Pre-asymptotic only (Step 6) → reframe as finite-sample regime; consult /proof-repair for FS theorem
   - Off-assumption only (Step 6) → reclassify as robustness failure, NOT theorem failure
   - Survives all 6 checks → GENUINE CONTRADICTION:
@@ -412,7 +418,7 @@ Compile gaps in three categories:
 ```markdown
 | Existing experiment | Flaw | Fix |
 |---------------------|------|-----|
-| Exp 1 MSE vs n | 3 cells, no slope CI | Extend to 6-8 n values; report weighted slope + 95% CI |
+| Exp 1 MSE vs n | 3 cells, no CI for the trend | Extend to 6-8 n values; report the growth of the normalized loss + 95% CI |
 | Exp 1 figure | No MC uncertainty | Add MCSE error bars |
 | Exp 2 coverage | Single n | Extend to 4-6 n values to show convergence to nominal |
 | Exp 3 stress test | Only t_3 | Add t_5 (intermediate), AR(1) (dependence), misspec |
@@ -424,7 +430,7 @@ Compile gaps in three categories:
 |-------|-------|-----|
 | No B justification | Throughout | State MCSE target and how B was chosen |
 | No paired comparison | Tables | Report paired loss differences method-vs-method |
-| Captions lack DGP detail | All figures | Rewrite captions: DGP, n, B, theoretical prediction explicit |
+| Design details missing | All figures | State DGP, n, B and the theoretical prediction in the text that cites the figure |
 | No failure rates | All cells | Add failure-rate column |
 | Missing baselines | Exp 1-2 | Add at least one published competitor + oracle |
 | Single θ value | Exp 1-3 | Vary θ at least 3 values, or argue why one is representative |
@@ -464,7 +470,7 @@ to close gaps, not a full redesign:
 # Targeted Improvement Plan
 
 ## Priority 1: Close critical claim-gaps (NEW experiments)
-- E_new1: Verify Theorem 3 rate (along asymptotic path s log d / n = 0.5)
+- E_new1: Verify Theorem 3 rate (six or more values of r_n = n^{-2/(2+d)}, one arm per d)
 - E_new2: Computational scalability (runtime + peak memory vs n)
 - E_new3: Uniformity over Θ for Corollary 1
 
@@ -475,7 +481,7 @@ to close gaps, not a full redesign:
 
 ## Priority 3: Reporting + discipline fixes (NO new runs needed)
 - Recompute slope estimates with weighted regression + CI
-- Rewrite all captions to be content-bearing
+- Rewrite captions to state content, panels, units and uncertainty; put design and reading in the text
 - Add paired-difference reporting where possible
 - Report B-selection rationale (target MCSE per metric)
 
@@ -521,11 +527,11 @@ empirical claims (rate, limiting distribution, variance consistency, tuning
 sensitivity, failure behavior). Each gets its own block. Follow the ADEMP framework
 (Morris, White & Crowther 2019):
 
-- **A**ims of the experiment (which specific empirical claim is being tested)
-- **D**ata-generating mechanism (DGP, with explicit asymptotic path)
-- **E**stimators / methods compared (including baselines)
-- **M**ethods of analysis (metrics, MCSE formulas, summary plots)
-- **P**erformance measures (with target MCSE precision)
+- **A**ims (which specific empirical claim is being tested)
+- **D**ata-generating mechanisms (DGP, with explicit asymptotic path)
+- **E**stimands (the quantity the theorem is about, and how its true value is obtained)
+- **M**ethods (the estimators or tests compared, including baselines)
+- **P**erformance measures (metrics, their MCSE formulas and target precision, summary plots)
 
 ### 1A: For each CLAIM, design a verification experiment
 
@@ -536,7 +542,8 @@ sensitivity, failure behavior). Each gets its own block. Follow the ADEMP framew
 [the exact quantity the theorem bounds, with its rate and the assumptions in force]
 
 ### Asymptotic path
-[which quantities move together, e.g. s log d / n held fixed — not merely "n varies"]
+[what falls and what is held, per arm, e.g. r_n = sqrt(s log d / n) falling through n, d and s in
+turn; which rival rates the grid can rule out]
 
 ### Bound anatomy (required when the theorem states explicit terms or constants)
 [sum vs max; one row per term: formula in (n,d,s,…), explicit or implicit constant,
@@ -555,8 +562,7 @@ regimes where each term dominates and the predicted crossovers. Template and dev
 target precision that makes the claim identifiable]
 
 ### Grid and replication count
-[>= 6 cells along the path for a rate claim; B chosen from the target MCSE, not a
-round number]
+[>= 6 values of r_n for a rate claim; B chosen from the target MCSE, not a round number]
 
 ### Adequacy dimensions (all four design dimensions plus bound fidelity required; a design missing any is unfinished)
 - Truth source: [how theta*/f*/the estimand is defined, and why its own error is far
@@ -615,11 +621,11 @@ Example for an M-estimation theorem assuming sub-Gaussian X and bounded influenc
 ```markdown
 ## S1 (diagnostic): violate sub-Gaussian → bounded 4th moment
 DGP: X_i ~ t_5 (finite variance + 4th moment ✓, sub-G ✗)
-Theoretical prediction: theorem still holds with weaker rate
+Theoretical prediction: none, the theorem does not cover this case. Conjecture to test: a slower rate
 
 ## S2 (diagnostic): violate sub-Gaussian → infinite variance heavy tail
-DGP: X_i ~ t_{1.5} (4th moment fails)
-Theoretical prediction: theorem fails
+DGP: X_i ~ t_{1.5} (variance infinite)
+Theoretical prediction: none. A failure is evidence against dropping the assumption, not a counterexample
 
 ## S3 (least-favorable diagnostic): adversarial contamination at influence point
 DGP: clean X_i with prob 1-ε, plus mass at the worst-case point
@@ -630,66 +636,52 @@ DGP: X_i ~ t_5 + ‖θ*‖ shrinks at rate n^{-1/4}
 Theoretical prediction: paper's "robustness" claim requires this to hold
 ```
 
-### 1C: Rate verification protocol (mathematically precise)
+### 1C: Rate verification protocol
 
-**Step 1: Identify the loss object the theorem bounds.**
+The design depends on what the theorem claims. One design per kind of claim (exact rate, upper bound,
+moment bound, proportional limit, local alternatives, tuning trade-off, nuisance rate), the check of a
+grid before it is run, a worked grid, and the fit: `../stat-shared-references/rate-verification-designs.md`.
 
-The slope target depends on WHICH quantity the theorem claims to control:
+**Step 1: State the claim and the loss.** Do not run anything before both are written down.
 
-| Theorem claim | Loss to compute | Expected log-log slope |
-|---------------|-----------------|----------------------|
-| `‖θ̂ − θ*‖ = O_P(n^{-a})` | RMSE = √mean‖θ̂ − θ*‖² | `−a` |
-| `E‖θ̂ − θ*‖² = O(n^{-2a})` | MSE = mean‖θ̂ − θ*‖² | `−2a` |
-| `‖θ̂ − θ*‖₂² ≤ C r(n,d,s)` | MSE; varies r(·) | depends on path (see below) |
-| High-prob bound with prob ≥ 1−δ | empirical quantile of error | depends on quantile |
+| Theorem claims | Compute | Expect |
+|---|---|---|
+| exact rate: the error is of order $r_n$ from above and below | the stated loss and its own rate $q_n$: $r_n$, or $r_n^2$ for a squared loss | loss$/q_n$ varies by no more than a factor fixed in advance (it settles only if a limit is claimed); slope 1 on $\log q_n$ if it is constant |
+| `‖θ̂ − θ*‖ = O_P(r_n)` | quantiles of error$/r_n$: 50%, 90%, 99% | no quantile grows; a falling ratio also agrees |
+| `E‖θ̂ − θ*‖² = O(r_n²)` | MSE$/r_n^2$ | the ratio does not grow |
+| `P(error > C r_n) ≤ δ` with explicit C | exceedance rate per cell | at most δ (level E, Step 1C′) |
 
-**Force the user to declare the loss object before running.** A single skill that
-defaults to "slope = −2a always" is wrong.
+RMSE does not test an $O_P$ claim: $O_P$ puts no bound on moments, so the RMSE can diverge while the
+claim holds. An upper bound alone never predicts a two-sided slope.
 
-**Step 2: Declare the asymptotic path.**
+**Step 2: Let $r_n$ fall, and vary every quantity in it.** Holding $s\log d/n$ fixed holds the bound
+fixed: a slope on $\log r_n$ cannot be estimated, and no power of $r_n$ can be told from another, since $r_n$,
+$r_n^{1/2}$ and $r_n^2$ all predict a constant error. Fix a ratio when the theorem is about a proportional limit such as
+$d/n\to\gamma$. With $n$ alone varying, $s\log d/n$ and $d/n$ look the same, so $d$ and $s$ get their own arms.
 
-If the theorem uses any path parameter (e.g., `s log d / n → 0`, `d/n → γ`,
-`nh^β → ∞`, signal strength `r_n`), simulate along that path holding the
-control parameter fixed. Examples:
+**Step 3: Check the grid before running it.** Tabulate the predicted error per cell under the claimed
+rate and under the rates a referee would name. If two predictions differ by less than the Monte Carlo
+error, the grid cannot decide between them: change it. Use at least six distinct values of $r_n$, with B from
+the MCSE target (Step 1D).
 
-```
-Theorem 1: ‖θ̂ − θ*‖² = O_P(s log d / n)
-Path: keep s log d / n = 0.5 fixed; vary (n,d,s) so the ratio is preserved
-Example grid: (n=200, d=50, s=5), (n=400, d=200, s=10), (n=800, d=800, s=20)
-```
+**Step 4: Fit on the log scale.** Regress log loss on $\log q_n$ with weights $1/\mathrm{se}^2$, where se is the
+standard error of the *log* loss, about MCSE/loss. (Weights from the raw MCSE let the largest $n$
+dominate.) Report the slope with its 95% interval, the local slopes between neighbouring cells, and
+loss$/q_n$ with its Monte Carlo interval.
 
-This is the only way to make a slope plot interpretable for high-dim / nuisance theory.
+**Step 5: Decide, with a tolerance fixed before running.**
 
-**Step 3: Run at ≥6 cells along the path.**
+- Exact rate: loss$/q_n$ varies over the grid by no more than a factor $G$ that the rival rates of Step 3
+  would exceed. The slope is a diagnostic. A claimed limit also needs the ratio to settle at it.
+- Upper bound: the upper confidence limit for the growth of each quantile (or of MSE$/r_n^2$) is within the
+  tolerance, stated as a growth factor over the arm (its slope depends on the coordinate). Where the log line
+  does not fit, the largest rise between two cells is compared with that factor. A falling ratio is no
+  failure, and a sharper rate is at most `HYPOTHESIS-ONLY`.
+- An interval that contains the value but is wider than the tolerance cannot decide:
+  `PARTIAL[precision]`, never a pass. A ratio that grows beyond the tolerance goes to Step A2.5.
 
-- Each cell needs B replications determined by MCSE target (Step 1D below).
-- Compute empirical loss at each cell with metric-appropriate MCSE.
-
-**Step 4: Multiple slope diagnostics (do NOT rely on a single OLS slope).**
-
-(a) **Weighted regression** of log(empirical loss) on log(n) using inverse MCSE²
-    as weights. Report slope estimate + 95% CI from delta method or bootstrap.
-(b) **Local slopes**: compute the slope between each adjacent pair of cells;
-    if these vary systematically with n, asymptotics has not kicked in.
-(c) **Normalized loss plot**: plot `n^a · empirical loss` (or `n^{2a} · MSE`)
-    versus n. If the rate is correct, this should level off; if it drifts, the
-    rate is wrong or finite-sample bias dominates.
-
-The normalized-loss leveling-off plot is more diagnostic than a single slope number.
-
-**Step 5: Pass criteria.**
-
-- Weighted slope's 95% CI lies inside the theoretical value ± a slope tolerance declared
-  before running (equivalence, not mere containment). A CI that contains the value but is wider
-  than the tolerance cannot decide: `PARTIAL[precision]`, never a pass
-- Local slopes converge to the theoretical value as n grows
-- Normalized loss plot levels off (within a band of ±2× MCSE of its plateau)
-
-If any of these fails, do NOT call the rate "confirmed"; investigate.
-
-These criteria establish match level **T** (trend) only. When the theorem states a bound
-with explicit terms or constants, a passing slope is necessary and not sufficient:
-continue to Step 1C′.
+These criteria reach match level **T** (trend) only. When the theorem states a bound with explicit
+terms or constants, they are not sufficient: continue to Step 1C′.
 
 ### 1C′: Term-level bound verification (REQUIRED when the theorem states an explicit multi-term bound or an explicit interval / variance formula; a single explicit inequality needs level E)
 
@@ -707,8 +699,9 @@ $\mathrm{LHS}\le T_1+\dots+T_K$, the simulation must answer for each term.
 3. **Run the mechanical checks** with `../stat-shared-references/scripts/bound_terms_check.py`
    (verify `--selftest` first): envelope with tightness ratio, RHS and LHS reconciliation
    (the listed terms really are the bound, and the measured components really sum to the
-   LHS), per-term ratio to the analytic value (level and drift), exponent vector, exercised
-   and isolated shares, and high-probability exceedance with Clopper–Pearson limits. Every
+   LHS), each explicit term's own inequality at every cell without a tolerance, per-term ratio to the analytic value
+   (level and drift), exponent vector, exercised and isolated shares, and for a probability bound the
+   exceedance with Clopper–Pearson limits. Declare the dependence of a term on every path variable. Every
    comparison uses a pre-declared tolerance band: a pass needs the whole interval inside
    the band, a fail needs it entirely outside (or a shown violation), and anything between
    is `WARN` for precision. Its output feeds the ledger lines and a mechanical `match_level`
@@ -720,7 +713,7 @@ $\mathrm{LHS}\le T_1+\dots+T_K$, the simulation must answer for each term.
    and enters the ledger as `HYPOTHESIS-ONLY` (Step 5).
 5. **Implicit constants are estimated, not verified.** Report the grid-centre ratio of the term
    with its interval, check it is stable across path variables and DGP families, and label it
-   as an estimate.
+   as an estimate. A bound that contains one has ceiling `T`.
 6. **A violated explicit inequality is not yet a failed theorem, and an uncertified one is
    not a violation.** Only a shown violation (lower confidence limit above the bound)
    can lead to `CONTRADICTED[term|constant]`, and only after the CONTRADICTED protocol
@@ -740,11 +733,11 @@ will demand at minimum:
 | Diagnostic | Why | How |
 |-----------|-----|-----|
 | **Empirical coverage** | Direct check of 1−α claim | Fraction of CIs containing θ*; Wilson or Jeffreys CI on the coverage itself |
-| **Empirical size** | Validity of tests under null | Reject rate at level α under H₀ |
+| **Empirical size** | Validity of tests under null | Reject rate at level α under H₀; for a composite null at several nuisance values, since size is the supremum over the null |
 | **Local power** | Detection ability under H₁ | Reject rate at θ* + h_n/√n for h_n ∈ grid |
 | **Interval length** | Efficiency of CI procedure | Mean / median CI width and its MCSE |
-| **EmpSE vs ModSE** | SE calibration | EmpSE = empirical SD of θ̂; ModSE = mean of model-based SE estimates; ratio should be ≈ 1 |
-| **Bias-eliminated coverage** | Disentangle SE error from bias | Re-center CI at empirical mean; if coverage now hits nominal, undercoverage was bias-driven |
+| **EmpSE vs ModSE** | SE calibration | EmpSE = empirical SD of θ̂; ModSE = root mean of the estimated variances, √(mean V̂); ratio should be ≈ 1 |
+| **Bias-eliminated coverage** | Disentangle SE error from bias | Share of the *original* intervals that contain the mean estimate θ̄ instead of θ* (Morris et al. 2019); nominal here but low for θ* suggests that bias contributes. Compare the two with their Monte Carlo error. Shifting every interval to θ̄ gives no coverage |
 
 **MCSE for coverage** (Wilson / Jeffreys interval — not `sd/√B`):
 - For B replications and observed coverage p̂: MCSE = √(p̂(1−p̂)/B)
@@ -756,7 +749,7 @@ will demand at minimum:
 
 **B from MCSE target, NOT from a fixed threshold**:
 - Choose target MCSE per metric (e.g., MCSE ≤ 0.005 for coverage near 0.95 → B ≥ 1900)
-- If a cell shows MCSE too high after initial B, extend with more replicates (preserve seed determinism)
+- Take the final B from an independent pilot or a conservative calculation. If stopping depends on the results (the estimated MCSE is one), use an interval that is valid for that rule. Near 0 or 1 use binomial limits: the plug-in MCSE can be 0 there
 - Document each metric's chosen target MCSE in the plan
 
 References: Morris, White & Crowther (2019); Koehler, Brown & Haneuse (2009);
@@ -768,17 +761,18 @@ Brown, Cai & DasGupta (2001, *Statistical Science*).
 |--------|-------------|
 | Mean of per-rep scalar | `sd / √B` |
 | Coverage / rejection rate (binomial) | `√(p̂(1−p̂)/B)` |
-| RMSE | Delta method or jackknife |
+| RMSE | Delta method, `MCSE(MSE) / (2 RMSE)`, or jackknife |
 | Relative efficiency (ratio of MSEs) | Delta method or paired bootstrap |
-| Median / quantile | Bootstrap or jackknife |
-| Fitted slope of log(MSE) on log(n) | Weighted regression standard error using cell-level MCSEs |
+| Median / quantile | Bootstrap or an order-statistic interval; only the latter for a discrete loss or one with an atom at zero. Not the delete-one jackknife, which is inconsistent for quantiles |
+| Fitted slope of log loss on $\log q_n$ | Weighted regression with the standard errors of the *log* loss, MCSE/loss |
 | Paired loss difference | `sd_diff / √B` where `sd_diff` is paired SD |
 
 ### 1E: Method comparison — REQUIRED to be paired across replicates
 
 Always include ≥1 of:
 - Competing method from the literature (e.g., MLE vs proposed estimator)
-- Oracle (knows nuisance) — should bound your method's loss
+- Oracle (knows nuisance) — a reference point. It need not have the smaller loss: with an
+  estimated propensity score, an estimator can be more efficient than with the true one
 - Naive baseline (e.g., empirical mean)
 
 **Paired-replicate rule (NOT optional)**: all methods compared in a cell must
@@ -796,8 +790,9 @@ for each cell:
   MCSE_diff = sd_paired / sqrt(B)
 ```
 
-This is a free variance reduction and is the standard for top-stat-journal method
-comparisons. Report paired differences with MCSE, not just per-method means.
+Pairing estimates the difference directly, with a smaller variance when the losses are positively
+correlated, and is the standard for method comparisons. Report paired differences with MCSE, not just
+per-method means.
 
 ### 1F: Conditional diagnostics — REQUIRED when the corresponding claim exists
 
@@ -820,7 +815,7 @@ Before running, preregister:
 |------|-----|
 | **Primary cells**: which cells are headline results | Prevents picking favorable cells post-hoc |
 | **Primary summaries**: which metric × cell × method combinations report in the abstract | One paper-level claim per primary summary |
-| **Deviation threshold**: what counts as a "meaningful" deviation from theoretical prediction | Use MCSE-relative thresholds (e.g., 2× MCSE) |
+| **Deviation threshold**: what counts as a "meaningful" deviation from theoretical prediction | A tolerance in the units of the metric (e.g. coverage within 1 point); choose B so that the MCSE is a small part of it. A threshold in MCSEs moves with B |
 | **Anti-narration rule**: do NOT narrate one-off cell results as general conclusions | "in cell X" wording, not "in general" |
 
 Record these in `SIMULATION_PLAN.md` BEFORE running anything. If the data later
@@ -865,22 +860,23 @@ Hard gates for this step:
 ### 3B: Result aggregation per cell
 
 For each (n, d, DGP) cell, aggregate B replications into:
-- mean, sd, median, IQR of the metric
-- Monte Carlo standard error: sd / sqrt(B)
-- 95% empirical CI of the metric
+- mean, sd, median, IQR of the per-replicate values, and the metric itself
+- the metric's own Monte Carlo standard error from 1D′ (sd / sqrt(B) only for a mean)
+- a 95% Monte Carlo interval for the metric
 
 Write aggregated to `results/aggregated.csv` for plotting.
 
 ### 3C: Reproducibility check
 
-Re-run one experiment with the same seed → verify exact match.
+Re-run one experiment with the same seeds and compare it with the declared target: identical
+numbers for a bitwise target, otherwise agreement within a numerical tolerance fixed in advance.
 Document this in `README.md`.
 
 ---
 
 ## Step 4: Publication-Grade Figures
 
-General figure conventions — no plot titles, content-bearing captions, legend
+General figure conventions — no plot titles, short captions, legend
 placement, colour-blind-safe palettes, redundant encoding, multi-panel labelling,
 vector output, per-venue rules — are owned by `stat-figure-design.md` (writing repo;
 resolves in the shared install). Follow it; do not restate it here.
@@ -899,7 +895,7 @@ Figure choice follows the simulation claim:
 
 | Claim | Display |
 |---|---|
-| Rate of convergence | Log-log error vs $n$ with theory slope and MC bands; add a normalized-loss plot as a sanity check |
+| Rate of convergence | Exact rate: log error vs $\log r_n$ with the claimed slope and MC bands, plus the normalized loss. Upper bound: quantiles of error$/r_n$ vs $n$ |
 | Limiting distribution | QQ plot of the studentized pivot vs $N(0,1)$, plus density or ECDF |
 | CI coverage | Empirical coverage vs $n$ with Wilson intervals and the nominal line; add interval length |
 | Test size and power | Size vs $n$; power vs local alternative, referenced at nominal $\alpha$ |
@@ -953,11 +949,12 @@ to declare theory upgrades. Every such finding enters the Claim Evidence Ledger 
 | A term sits persistently below its stated upper value with the same exponent | "Suggests the constant of that term may be improvable; needs proof" | "The constant is improvable" (the DGPs tried may simply not attain the term) |
 | Measured term ratio plateaus at 1 across the grid | "No term mismatch detected at these cells at this precision" | "The bound is sharp" |
 | No coverage drop near boundary | "Theory's boundary caveat may be conservative" | "Boundary is fine" |
-| Method fails at t_3 | "Some moment condition matters; t_3 is in failure region" | (this one is OK as evidence FOR keeping the assumption) |
+| Method fails at t_3 | "Evidence against an extension to t_3, at these n" | "The conclusion does not extend to t_3" (asymptotically this needs a counterexample); "The assumption is necessary" (a weaker one may also exclude t_3) |
 
-Asymmetry: simulation can produce evidence FOR keeping an assumption
-(by showing a failure mode), but NOT evidence FOR dropping it
-(absence of failure in a finite grid ≠ proof of universal robustness).
+Asymmetry: a failure outside an assumption, once Step A2.5 has ruled out the other causes, is evidence
+against dropping it for these designs and sample sizes. That an asymptotic conclusion fails is a
+hypothesis until there is an analytic counterexample. A violation of a finite-sample inequality is shown
+for its own design and n. Absence of failure in a finite grid is no evidence for dropping an assumption.
 
 To upgrade a "hypothesis" to a "theory revision claim", you must:
 1. Expand the least-favorable search (more DGPs, adversarial directions, smaller h_n)
@@ -976,9 +973,9 @@ Write `papers/<paper-name>/simulation/RECONCILIATION.md`:
 ### Verified predictions
 | Theorem | Predicted | Observed | Status |
 |---------|-----------|----------|--------|
-| Thm 1 rate | n^{-1/2} | slope −0.51 (95% CI) | ✅ Confirmed |
-| Thm 2 coverage | 95% | 94.2% at n=500, 95.1% at n=2000 | ✅ Confirmed |
-| Thm 3 rate | n^{-2/(2+d)} | slope matches for d=2, deviates for d=10 | 🟡 Partial |
+| Thm 1 rate (exact) | n^{-1/2} | error/rate within a factor 1.2 over n = 50 to 5000 (set: 1.26); slope −0.51, 95% CI [−0.54, −0.48] | ✅ Supported on this grid |
+| Thm 2 coverage | 95% | 95.1% [94.7, 95.5] at n=2000, tolerance ±1 point | ✅ Supported on this grid |
+| Thm 3 rate (upper bound) | n^{-2/(2+d)} | 90% quantile of error / rate: no growth at d=2, undecided at d=10 | 🟡 Partial |
 
 ### Open hypotheses (NOT confirmed theory revisions)
 | Finding | Cells tested | What more is needed before a theory claim |
@@ -990,8 +987,8 @@ Write `papers/<paper-name>/simulation/RECONCILIATION.md`:
 ### Findings that DO support keeping/strengthening an assumption
 | Finding | Cells tested | What this evidence supports |
 |---------|-------------|----------------------------|
-| Method fails at t_3 | 4 cells, multiple θ values | Some moment condition strictly stronger than 2nd moment is required |
-| Coverage breaks at boundary | boundary stress | Boundary caveat in Theorem 2 is necessary, not artifact |
+| Method fails at t_3 | 4 cells, multiple θ values, failure persists as n grows | Evidence against an extension to t_3 at these n. A counterexample, and which condition is needed, stay open |
+| Coverage breaks at boundary | boundary stress | Evidence for the boundary caveat of Theorem 2 at these n; keep it |
 
 ### Recommendations (routing to other skills)
 - **/theory-sharpen**: Investigate whether sub-G can be relaxed to bounded 4th moment;
@@ -1012,9 +1009,9 @@ Write `papers/<paper-name>/simulation/RECONCILIATION.md`:
 | Discovery type | Strength | Feed to | Action |
 |---------------|---------|---------|--------|
 | Slope is steeper than predicted at every cell along the path | HYPOTHESIS only | `/theory-sharpen` | Investigate sharper rate; do NOT claim until proof updated |
-| Slope is shallower than predicted | EVIDENCE of problem | `/proofcheck` | Re-audit proof; possible error |
+| The error divided by the rate grows beyond the tolerance | EVIDENCE of problem | Step A2.5, then `/proofcheck` | Rule out data, metric and precision first; then re-audit the proof |
 | Assumption violated in finitely many cells, method still works | HYPOTHESIS only | `/theory-sharpen` | Investigate relaxation; expand stress search; analytic follow-up |
-| Assumption violated, method FAILS | EVIDENCE for keeping assumption | `/proof-writer` | Strengthen / refine assumption statement |
+| Assumption violated, method FAILS | EVIDENCE against dropping it at these n, HYPOTHESIS for an asymptotic claim | Step A2.5, then `/proof-writer` | Look for an analytic counterexample; refine the assumption statement |
 | Coverage degrades at small n | EVIDENCE for finite-sample regime | `/proof-repair` or `/theory-sharpen` | Add finite-sample theorem version |
 
 **Key distinction**:
@@ -1035,11 +1032,11 @@ Write `papers/<paper-name>/simulation/SIMULATION_SECTION.tex`:
 
 We conduct three experiments to verify the theoretical results and stress-test
 the assumptions of Theorems~\ref{thm:1}--\ref{thm:3}. Implementation details and
-seeds are provided in Section~S.5 of the supplementary material. Each cell uses
-$B=500$ Monte Carlo replications unless noted otherwise.
+seeds are provided in Section~S.5 of the supplementary material. The number of
+replications [B] keeps the Monte Carlo standard error of [the main metric] below [target].
 
 \subsection{Rate verification (Experiment~E1)}
-% Caption describes DGP, baselines, what figure shows
+% The text states DGP, baselines, B and what the figure shows; the caption names content, panels, units, uncertainty
 [Description tied to figure]
 
 \subsection{Coverage of confidence intervals (Experiment~E2)}
@@ -1057,7 +1054,7 @@ Notes:
 - Section structure: rate verification → coverage → stress tests → summary
 - Each subsection has 1-2 figures, max
 - Defer ALL implementation detail to a supplement section
-- Reference theoretical predictions explicitly in captions
+- State the theoretical prediction in the text that cites each figure
 - Use the Reference Mode from `/proof-repair` (Mode A vs Mode B) to handle
   cross-file references to theorems
 
@@ -1071,7 +1068,8 @@ For a single theorem's quick verification:
 /theory-simulation papers/my-paper/ --thm "Theorem 1" --quick
 ```
 
-Runs E1 (rate verification) only, B=200, fewer sample sizes, single figure.
+Runs E1 (rate verification) only, B=200, fewer sample sizes, single figure. This is a pilot: it
+finds coding errors and gross disagreement, and it never moves a claim beyond `PARTIAL[precision,grid]`.
 
 ---
 

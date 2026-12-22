@@ -36,7 +36,20 @@ For each paper, extract structured information:
 - Alternative approach it competes with
 ```
 
-Compile into `papers/<paper-name>/design/LITERATURE_ANCHOR.md`.
+Compile into `papers/<paper-name>/design/LITERATURE_ANCHOR.md`, together with the search log:
+
+```markdown
+## Search log
+
+| Date | Source | Query | Read | Closest hit, and how it differs |
+|---|---|---|---|---|
+| 2026-02-03 | arXiv, from 2024-02 | all:"clustered treatment effect" AND all:"cross-fitting" | 31 of 31 | [Author] (2025): same estimator, i.i.d. clusters of bounded size; ours lets the size grow |
+| 2026-02-03 | arXiv, from 2024-02 | the claim: all:"asymptotic normality" AND all:"growing cluster size" | 8 of 8 | [Author] (2024): fixed treatment, no nuisance function |
+| 2026-02-03 | arXiv, from 2024-02 | au:"First Author" | 9 of 9 | none on growing clusters |
+| 2026-02-03 | arXiv, from 2024-02 | au:"Second Author" | 7 of 7 | none on growing clusters |
+| 2026-02-03 | arXiv, from 2024-02 | au:"Third Author" | 6 of 6 | none on clustered data |
+| 2026-02-04 | Semantic Scholar | topic signature, 2021-2026, T1 journals | 12 of 140 | [Author] (2023, JASA): fixed number of clusters |
+```
 
 ### 0.5D: Identify the "theoretical inertia"
 
@@ -135,6 +148,7 @@ Present the LITERATURE_ANCHOR.md to the user. Force confirmation:
 "Here is the literature anchor for your topic.
 
   - X recent T1 papers identified
+  - Closest preprint: [author, date, how it differs]; last search on [date]
   - Theoretical inertia: [summary]
   - Recommended positioning: [option]
 

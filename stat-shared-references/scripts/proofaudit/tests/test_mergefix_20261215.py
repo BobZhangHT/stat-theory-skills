@@ -256,7 +256,7 @@ class VerdictTests(common.WS):
 
     def test_adverse_entry_is_not_overruled_by_a_later_review(self):
         d2 = self.closed()
-        first = self.converge_all(d2, "FINDINGS", [self.finding("gap remains")], mine="STILL_OPEN")
+        first = self.converge_all(d2, "FINDINGS", [self.finding("gap remains", "COSMETIC")], mine="STILL_OPEN")
         self.dispose(first)
         self.converge_all(d2, "ACCEPT")
         out = self.ok("convergence-verdict", "--diff-id", d2, "--no-lock-manifest")
@@ -268,7 +268,7 @@ class VerdictTests(common.WS):
         r = self.ok("review-begin", "--role", "convergence", "--diff-id", d2)
         prov = r["call_id"]
         self.ok("review-bind", "--call-id", prov, "--thread-id", "th-p")
-        self.complete(prov, "th-p", "FINDINGS", [self.finding("new gap in the repaired step", "UNJUSTIFIED")],
+        self.complete(prov, "th-p", "FINDINGS", [self.finding("the repaired step is hard to read", "COSMETIC")],
                       declared=True, extra={"convergence_check": {"diff_id": d2, "entries": [self.entry("CLOSED")]}})
         self.converge(d2, [self.entry("CLOSED")])
         out = self.ok("convergence-verdict", "--diff-id", d2, "--no-lock-manifest")
@@ -614,7 +614,7 @@ class RoundVerdictTests(VerdictTests):
         dismiss = {"issue_id": self.iid, "state": "DISMISSED", "disposition": "CHECKER_MISREAD",
                    "user_receipt": self.user_receipt(self.iid, "DISMISS")}
         self.ok("record", "--kind", "issue-state", "--input", self.inbox("d1.json", dismiss))
-        self.complete(cid, "th-" + cid, "FINDINGS", [self.finding("gap remains")],
+        self.complete(cid, "th-" + cid, "FINDINGS", [self.finding("gap remains", "COSMETIC")],
                       extra={"convergence_check": {"diff_id": d2, "entries": [self.entry("STILL_OPEN")]}})
         self.dispose(cid)
         out = self.verdict(d2)
@@ -657,7 +657,7 @@ class RoundVerdictTests(VerdictTests):
         self.ok("record", "--kind", "issue-state", "--input", self.inbox("re1.json", {
             "issue_id": self.iid, "state": "SUSPECT"}))
         self.ok("issue-waive", "--issue-id", self.iid, "--user-receipt", self.user_receipt(self.iid))
-        self.complete(cid, "th-" + cid, "FINDINGS", [self.finding("gap remains")],
+        self.complete(cid, "th-" + cid, "FINDINGS", [self.finding("gap remains", "COSMETIC")],
                       extra={"convergence_check": {"diff_id": d2, "entries": [self.entry("STILL_OPEN")]}})
         self.dispose(cid)
         self.assertEqual(self.verdict(d2)["verdict"], "NOT CONVERGED")       # waived before the review returned
@@ -769,7 +769,7 @@ class RoundVerdictTests(VerdictTests):
 
     def test_the_author_settles_an_adverse_entry_by_reopening_and_dismissing(self):
         d2 = self.closed()
-        first = self.converge_all(d2, "FINDINGS", [self.finding("gap remains")], mine="STILL_OPEN")
+        first = self.converge_all(d2, "FINDINGS", [self.finding("gap remains", "COSMETIC")], mine="STILL_OPEN")
         self.dispose(first)
         self.assertEqual(self.verdict(d2)["verdict"], "NOT CONVERGED")
         self.ok("record", "--kind", "issue-state", "--input", self.inbox("reopen.json", {

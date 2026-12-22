@@ -12,6 +12,7 @@ checker later passes a real skill run, the pass means something.
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -29,7 +30,8 @@ def run(report, mode="audit", expect=None):
     argv = ["--report", str(FIX / report), "--mode", mode]
     if expect:
         argv += ["--expect", str(FIX / expect)]
-    return chk.main(argv + ["--json-out", str(FIX / "_out.json")])
+    with tempfile.TemporaryDirectory() as out:
+        return chk.main(argv + ["--json-out", str(Path(out) / "out.json")])
 
 
 class GoodAuditTest(unittest.TestCase):
@@ -130,8 +132,9 @@ class SelfLintTest(unittest.TestCase):
         self.assertEqual(undef, [], msg=undef)
 
     def test_self_lint_exit_zero(self):
-        self.assertEqual(chk.main(["--self-lint", str(SKILL),
-                                   "--json-out", str(FIX / "_lint.json")]), 0)
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(chk.main(["--self-lint", str(SKILL),
+                                       "--json-out", str(Path(out) / "lint.json")]), 0)
 
 
 if __name__ == "__main__":

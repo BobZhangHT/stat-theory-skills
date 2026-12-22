@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import tex_theorems as tt
+
 MATH_CHARS_PER_WORD = 6
 
 _MATH_RE = re.compile(
@@ -128,22 +130,7 @@ def main_sections(text: str, env_starts: list) -> list:
     return out
 
 
-def parse_aux(path: Path) -> dict:
-    """label -> printed number from a LaTeX .aux file."""
-    out = {}
-    for m in _NEWLABEL_RE.finditer(path.read_text(encoding="utf-8", errors="replace")):
-        num = re.sub(r"\\[A-Za-z]+\s*|[{}]", "", m.group(2)).strip()
-        if num:
-            out[m.group(1).strip()] = num
-    return out
-
-
-def aux_conflicts(path: Path) -> set:
-    """Labels an .aux defines twice with different printed numbers."""
-    seen: dict = {}
-    for m in _NEWLABEL_RE.finditer(path.read_text(encoding="utf-8", errors="replace")):
-        seen.setdefault(m.group(1).strip(), set()).add(m.group(2).strip())
-    return {lab for lab, nums in seen.items() if len(nums) > 1}
+parse_aux, aux_conflicts = tt.parse_aux, tt.aux_conflicts
 
 
 def textual_pointer(main_body: str, number: str) -> bool:
